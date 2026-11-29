@@ -1,4 +1,5 @@
 import { whatsappLink } from "../data/products.js";
+import { STORE_URL } from "../config/store.js";
 
 const SOCIAL = {
   instagram: "https://www.instagram.com/mialysskin",
@@ -46,6 +47,16 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog }) {
 
   return (
     <footer className="footer">
+      <div className="wrap footer-qr">
+        <img src="/qr-mialys.svg" width="148" height="148" alt="Código QR para abrir la tienda Mialys Skin" />
+        <div>
+          <h3>Escanea y compra</h3>
+          <p>
+            Este código abre la tienda en el celular. Desde el carrito se paga con tarjeta y el valor se acredita en la cuenta de Mialys Skin.
+          </p>
+          <a href={STORE_URL} target="_blank" rel="noopener noreferrer">{STORE_URL.replace("https://", "")}</a>
+        </div>
+      </div>
       <div className="wrap footer-grid">
         <div className="footer-col">
           <h3>Enlaces rápidos</h3>

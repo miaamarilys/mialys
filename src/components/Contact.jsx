@@ -37,10 +37,10 @@ export default function Contact() {
       <div className="wrap contact-grid">
         <div className="contact-main-col">
           <p className="eyebrow">Contacto</p>
-          <h2 className="contact-heading">Escríbenos sobre tu piel.</h2>
+          <h2 className="contact-heading">Tu pedido, listo en un mensaje.</h2>
           <p className="contact-intro">
-            Cuéntanos tu tipo de piel, lo que estás usando y qué te gustaría mejorar. Te
-            respondemos con una recomendación clara.
+            Elige crema, desodorante o un set y te confirmamos precio y envío al instante.
+            Respuesta directa, sin vueltas.
           </p>
 
           {sent ? (
@@ -115,7 +115,7 @@ export default function Contact() {
                   id="contact-message"
                   name="message"
                   rows="5"
-                  placeholder="¿Cómo es tu piel y qué objetivo deseas alcanzar?"
+                  placeholder="Dime qué producto quieres o arma tu pedido"
                   value={values.message}
                   aria-invalid={Boolean(errors.message)}
                   aria-describedby={errors.message ? "contact-message-error" : undefined}

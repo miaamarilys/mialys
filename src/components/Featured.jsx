@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getFeaturedProducts } from "../services/productService.js";
 import { formatPrice } from "../data/products.js";
 import { usePhotos } from "../hooks/usePhotos.js";
-import { SparklesIcon, FlameIcon, CheckIcon, LockIcon } from "./Icons.jsx";
+import { SparklesIcon, LockIcon } from "./Icons.jsx";
 
 export default function Featured({ onAdd, onOpenCatalog, onSelectProduct }) {
   const { photos } = usePhotos();
@@ -84,28 +84,6 @@ export default function Featured({ onAdd, onOpenCatalog, onSelectProduct }) {
           {featuredList.map((product) => {
             const photo = photos[product.id] || product.image;
             const isOutOfStock = product.stock === 0;
-            const isLowStock = product.stock > 0 && product.stock <= 3;
-
-            // Badges
-            let badgeClass = "featured-badge";
-            let badgeLabel = product.badge;
-
-            if (isOutOfStock) {
-              badgeLabel = "Agotado";
-              badgeClass = "featured-badge is-out";
-            } else if (isLowStock) {
-              badgeLabel = "Pocas unidades";
-              badgeClass = "featured-badge is-low";
-            } else if (product.badge === "Más vendido") {
-              badgeClass = "featured-badge is-hot";
-            } else if (product.badge === "Nuevo aroma" || product.badge === "Nuevo") {
-              badgeClass = "featured-badge is-new";
-            } else if (
-              product.badge === "Descuento por tiempo limitado" ||
-              product.badge === "Oferta"
-            ) {
-              badgeClass = "featured-badge is-sale";
-            }
 
             return (
               <article
@@ -113,45 +91,16 @@ export default function Featured({ onAdd, onOpenCatalog, onSelectProduct }) {
                 key={product.id}
                 onClick={() => handleCardClick(product)}
               >
-                {/* Contenedor de Imagen con efecto Zoom */}
                 <div className="featured-photo-wrap">
-                  {photo ? (
-                    <img src={photo} alt={product.name} loading="lazy" />
-                  ) : null}
-
-                  {badgeLabel && <span className={badgeClass}>{badgeLabel}</span>}
-
-                  <span className="featured-brand-pill">
-                    {product.line ? `${product.brand} ${product.line}` : product.brand}
-                  </span>
+                  {photo ? <img src={photo} alt={product.name} loading="lazy" /> : null}
                 </div>
 
-                {/* Contenido de la Tarjeta */}
                 <div className="featured-card-content">
-                  {product.skin && (
-                    <span className="featured-skin-tag">{product.skin}</span>
-                  )}
-
                   <h3 className="featured-card-title">{product.name}</h3>
-
-                  {product.variant && (
-                    <p className="featured-card-variant">{product.variant}</p>
-                  )}
-
-                  {isLowStock && (
-                    <p className="featured-stock-urgency">
-                      <FlameIcon size={14} /> ¡Solo quedan {product.stock} unidades!
-                    </p>
-                  )}
+                  {product.variant ? <p className="featured-card-variant">{product.variant}</p> : null}
 
                   <div className="featured-card-bottom">
-                    <div className="featured-price-box">
-                      <span className="featured-price-label">Precio</span>
-                      <strong className="featured-price-value">
-                        {formatPrice(product.price)}
-                      </strong>
-                    </div>
-
+                    <strong className="featured-price-value">{formatPrice(product.price)}</strong>
                     <button
                       type="button"
                       className={`featured-add-btn${addedId === product.id ? " is-added" : ""}`}
@@ -159,19 +108,7 @@ export default function Featured({ onAdd, onOpenCatalog, onSelectProduct }) {
                       onClick={(e) => handleAdd(product, e)}
                       aria-label={`Añadir ${product.name} al carrito`}
                     >
-                      {isOutOfStock ? (
-                        "Agotado"
-                      ) : addedId === product.id ? (
-                        <>¡Añadido! <CheckIcon size={14} /></>
-                      ) : (
-                        <>
-                          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
-                            <path d="M6.5 8.5h11l-.7 9.2a1.4 1.4 0 0 1-1.4 1.3H8.6a1.4 1.4 0 0 1-1.4-1.3L6.5 8.5Z" />
-                            <path d="M9 8.5V7.4A3 3 0 0 1 12 4.4a3 3 0 0 1 3 3v1.1" strokeLinecap="round" />
-                          </svg>
-                          Agregar
-                        </>
-                      )}
+                      {isOutOfStock ? "Agotado" : addedId === product.id ? "Listo" : "Agregar"}
                     </button>
                   </div>
                 </div>

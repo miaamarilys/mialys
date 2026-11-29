@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { formatPrice } from "../services/cartService.js";
 import { createOrder } from "../services/orderService.js";
-import { calculateCartSummary } from "../data/products.js";
+import { calculateCartSummary, whatsappLink } from "../data/products.js";
+import { CARD_PAYMENT_URL } from "../config/store.js";
 import {
   CloseIcon,
   CheckIcon,
@@ -17,31 +18,13 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCvv, setCardCvv] = useState("");
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
   const [completedOrder, setCompletedOrder] = useState(null);
 
   if (!open) return null;
 
-  // Si no se proporcionó summary desde el carrito, lo calculamos
   const finalSummary = summary || calculateCartSummary(items);
-
-  function handleCardNumberChange(e) {
-    const raw = e.target.value.replace(/\D/g, "").slice(0, 16);
-    const formatted = raw.replace(/(\d{4})(?=\d)/g, "$1 ");
-    setCardNumber(formatted);
-  }
-
-  function handleExpiryChange(e) {
-    let raw = e.target.value.replace(/\D/g, "").slice(0, 4);
-    if (raw.length >= 3) {
-      raw = `${raw.slice(0, 2)}/${raw.slice(2)}`;
-    }
-    setCardExpiry(raw);
-  }
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -49,26 +32,11 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
       setError("Por favor completa tu nombre, teléfono y dirección de envío.");
       return;
     }
-    if (cardNumber.replace(/\s/g, "").length < 15) {
-      setError("Ingresa un número de tarjeta válido (16 dígitos).");
-      return;
-    }
-    if (cardExpiry.length < 5) {
-      setError("Ingresa una fecha de expiración válida (MM/AA).");
-      return;
-    }
-    if (cardCvv.length < 3) {
-      setError("Ingresa el código CVV (3 dígitos).");
-      return;
-    }
 
     setError("");
     setProcessing(true);
 
     try {
-      // Simulación de procesamiento con pasarela segura
-      await new Promise((resolve) => setTimeout(resolve, 1400));
-
       const newOrder = await createOrder({
         customerName: name,
         customerPhone: phone,
@@ -76,17 +44,26 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
         customerAddress: address,
         items,
         total: finalSummary.total,
-        paymentMethod: `Tarjeta (terminada en ${cardNumber.slice(-4)})`,
-        notes: `Pedido pagado con tarjeta. ${
+        paymentMethod: "Tarjeta — pendiente de enlace seguro",
+        status: "Pendiente de pago",
+        notes: `Pago con tarjeta por ${formatPrice(finalSummary.total)}. ${
           finalSummary.couponApplied ? `Cupón: ${finalSummary.couponApplied.code}. ` : ""
         }Envío: ${finalSummary.shipping === 0 ? "Gratis" : formatPrice(finalSummary.shipping)}`,
       });
 
       setCompletedOrder(newOrder);
-      // Callback para vaciar el carrito y desmarcar productos
       onSuccess?.(newOrder);
+
+      const lines = [
+        `Hola, quiero pagar con tarjeta el pedido #${newOrder.id} por ${formatPrice(finalSummary.total)}.`,
+        `Nombre: ${name.trim()}`,
+        `Teléfono: ${phone.trim()}`,
+        `Dirección: ${address.trim()}`,
+        "Por favor envíame el enlace de pago.",
+      ];
+      window.open(CARD_PAYMENT_URL || whatsappLink(lines.join("\n")), "_blank", "noopener,noreferrer");
     } catch {
-      setError("No se pudo procesar el pago. Intenta de nuevo.");
+      setError("No se pudo registrar el pedido. Intenta de nuevo.");
     } finally {
       setProcessing(false);
     }
@@ -97,33 +74,36 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
       <div className="card-pay-backdrop" onClick={onClose} />
       <div className="card-pay-modal">
         <header className="card-pay-head">
-          <h3>{completedOrder ? "¡Pago Confirmado!" : "Pago con Tarjeta de Crédito / Débito"}</h3>
+          <h3>{completedOrder ? "Pedido listo para pagar" : "Pago con tarjeta"}</h3>
           <button type="button" className="card-pay-close" onClick={onClose} aria-label="Cerrar ventana"><CloseIcon size={18} /></button>
         </header>
 
         {completedOrder ? (
           <div className="card-pay-success">
             <div className="success-icon"><CheckIcon size={24} /></div>
-            <h4>¡Gracias por tu compra, {completedOrder.customer_name}!</h4>
-            <p className="order-id-badge">Pedido <strong>#{completedOrder.id}</strong></p>
+            <h4>Pedido #{completedOrder.id} registrado, {completedOrder.customer_name}</h4>
             <p className="success-desc">
-              Tu pago de <strong>{formatPrice(completedOrder.total)}</strong> fue procesado exitosamente.
+              Pedido por <strong>{formatPrice(completedOrder.total)}</strong>. El enlace de pago con tarjeta llega por WhatsApp. El dinero entra en la cuenta de la tienda y tu tarjeta no se escribe en esta página.
             </p>
             <div className="success-box">
               <p><CalendarIcon size={15} /> <strong>Fecha estimada de envío:</strong> {completedOrder.shipping_date}</p>
               <p><MapPinIcon size={15} /> <strong>Dirección de entrega:</strong> {completedOrder.customer_address}</p>
-              <p><TruckIcon size={15} /> <strong>Transportista asignado:</strong> {completedOrder.carrier}</p>
+              <p><TruckIcon size={15} /> <strong>Transportista:</strong> {completedOrder.carrier}</p>
             </div>
             <p className="success-tip">
-              Los productos han sido apartados y tu carrito ha quedado completado. Puedes revisar los detalles en el panel empresarial.
+              El envío sale cuando el pago queda acreditado. El nombre del titular de la cuenta no se muestra aquí.
             </p>
+            {CARD_PAYMENT_URL ? (
+              <a className="btn btn-full" href={CARD_PAYMENT_URL} target="_blank" rel="noopener noreferrer">
+                <CreditCardIcon size={18} /> Abrir pago con tarjeta
+              </a>
+            ) : null}
             <button type="button" className="btn btn-full" onClick={onClose}>
-              Aceptar y Volver a la Tienda
+              Volver a la tienda
             </button>
           </div>
         ) : (
           <form className="card-pay-form" onSubmit={handleSubmit}>
-            {/* Desglose de Pago transparente */}
             <div className="pay-summary">
               <div className="pay-summary-row">
                 <span>Subtotal ({items.reduce((s, i) => s + i.qty, 0)} productos):</span>
@@ -140,17 +120,17 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
                 <span>{finalSummary.shipping === 0 ? "¡GRATIS!" : formatPrice(finalSummary.shipping)}</span>
               </div>
               <div className="pay-summary-row is-total">
-                <span>Total a pagar:</span>
+                <span>Total a pagar con tarjeta:</span>
                 <strong>{formatPrice(finalSummary.total)}</strong>
               </div>
             </div>
 
             {error && <div className="card-pay-error">{error}</div>}
 
-            <div className="form-section-title">1. Datos de Envío y Contacto</div>
+            <div className="form-section-title">1. Datos de envío</div>
             <div className="form-grid-2">
               <div className="form-group">
-                <label>Nombre y Apellido *</label>
+                <label>Nombre y apellido *</label>
                 <input
                   type="text"
                   required
@@ -172,7 +152,7 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
             </div>
 
             <div className="form-group">
-              <label>Correo Electrónico (opcional para recibo)</label>
+              <label>Correo electrónico (opcional para el recibo)</label>
               <input
                 type="email"
                 placeholder="cliente@ejemplo.com"
@@ -182,7 +162,7 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
             </div>
 
             <div className="form-group">
-              <label>Dirección de Entrega completa *</label>
+              <label>Dirección de entrega completa *</label>
               <input
                 type="text"
                 required
@@ -192,51 +172,17 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
               />
             </div>
 
-            <div className="form-section-title">2. Datos de la Tarjeta</div>
-            <div className="form-group">
-              <label>Número de Tarjeta *</label>
-              <div className="card-input-wrap">
-                <input
-                  type="text"
-                  required
-                  placeholder="•••• •••• •••• ••••"
-                  value={cardNumber}
-                  onChange={handleCardNumberChange}
-                />
-                <span className="card-brands-ico"><CreditCardIcon size={15} /> Visa / Mastercard</span>
-              </div>
-            </div>
-
-            <div className="form-grid-2">
-              <div className="form-group">
-                <label>Expiración (MM/AA) *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="MM/AA"
-                  value={cardExpiry}
-                  onChange={handleExpiryChange}
-                />
-              </div>
-              <div className="form-group">
-                <label>CVV *</label>
-                <input
-                  type="password"
-                  required
-                  maxLength="4"
-                  placeholder="•••"
-                  value={cardCvv}
-                  onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, ""))}
-                />
-              </div>
-            </div>
+            <div className="form-section-title">2. Pago con tarjeta</div>
+            <p className="pay-bank-lead">
+              <CreditCardIcon size={16} /> Al confirmar se abre WhatsApp. Ahí te enviamos el enlace para pagar con tarjeta. El dinero entra en la cuenta de la tienda.
+            </p>
 
             <div className="pay-secure-notice">
-              <LockIcon size={15} /> Pago 100% encriptado con seguridad SSL
+              <LockIcon size={15} /> La tienda no pide ni guarda el número de tu tarjeta.
             </div>
 
             <button type="submit" className="btn btn-full" disabled={processing}>
-              {processing ? "Procesando pago seguro..." : `Pagar ${formatPrice(finalSummary.total)} Ahora`}
+              {processing ? "Registrando pedido..." : `Pagar ${formatPrice(finalSummary.total)} con tarjeta`}
             </button>
           </form>
         )}
@@ -244,3 +190,4 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
     </div>
   );
 }
+

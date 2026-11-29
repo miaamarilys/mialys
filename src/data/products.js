@@ -58,14 +58,14 @@ export function productMatchesBrand(product, brandFilter) {
 }
 
 export const featured = [
-  { id: "ambar", name: "Crema corporal nutrición prebiótica Avellana y casis", price: 17, image: "/productos/natura-avellana-casis.jpg", stock: 12 },
+  { id: "ambar", name: "Crema corporal nutrición prebiótica Avellana y casis", price: 17, image: "/productos/crema-avellana-casis.jpg", stock: 12 },
   { id: "bruma", name: "Crema nocturna Todanoite Té de manzanilla y lavanda", price: 17, image: "/productos/natura-todanoite-lavanda.jpg", stock: 8 },
-  { id: "lino", name: "Crema corporal antiestrés Ekos Maracuyá", price: 17, image: "/productos/natura-ekos-maracuja.jpg", stock: 2 },
-  { id: "equilibrio", name: "Crema para las manos Ekos Castanha", price: 6, image: "/productos/natura-ekos-castanha.jpg", stock: 15 },
+  { id: "lino", name: "Crema corporal antiestrés Ekos Maracuyá", price: 17, image: "/productos/ekos-maracuja.jpg", stock: 2 },
+  { id: "equilibrio", name: "Crema para las manos Ekos Castanha", price: 6, image: "/productos/ekos-castanha-manos.jpg", stock: 15 },
 ];
 
 export const products = [
-  {
+{
     id: "nube", brand: "Natura", badge: "Más vendido",
     name: "Crema corporal nutrición prebiótica",
     variant: "Fresa y vainilla dorada",
@@ -79,7 +79,7 @@ export const products = [
     wash: "#F3E2D2",
     image: "/carrusel/nube.jpg",
   },
-  {
+{
     id: "ambar", brand: "Natura", badge: "Nuevo aroma",
     name: "Crema corporal nutrición prebiótica",
     variant: "Avellana y casis",
@@ -91,9 +91,9 @@ export const products = [
     body: "#E7D3BE",
     cap: "#8C6239",
     wash: "#EAD9C8",
-    image: "/productos/natura-avellana-casis.jpg",
+    image: "/productos/crema-avellana-casis.jpg",
   },
-  {
+{
     id: "bruma", brand: "Natura", badge: "Nuevo aroma",
     name: "Crema nocturna Todanoite nutrición prebiótica",
     variant: "Té de manzanilla y lavanda",
@@ -107,7 +107,7 @@ export const products = [
     wash: "#E4EFE6",
     image: "/productos/natura-todanoite-lavanda.jpg",
   },
-  {
+{
     id: "lino", brand: "Natura", line: "Ekos", badge: "Pocas unidades",
     name: "Crema corporal antiestrés",
     variant: "Maracuyá",
@@ -120,9 +120,9 @@ export const products = [
     body: "#F6F1E6",
     cap: "#A89878",
     wash: "#E7E2D6",
-    image: "/productos/natura-ekos-maracuja.jpg",
+    image: "/productos/ekos-maracuja.jpg",
   },
-  {
+{
     id: "equilibrio", brand: "Natura", line: "Ekos", badge: "Más vendido",
     name: "Crema hidratante para las manos",
     variant: "Castanha",
@@ -135,256 +135,160 @@ export const products = [
     body: "#F8EBE3",
     cap: "#C9897C",
     wash: "#F3E5DC",
-    image: "/productos/natura-ekos-castanha.jpg",
+    image: "/productos/ekos-castanha-manos.jpg",
   },
-  {
-    id: "claro", brand: "Natura",
-    name: "Crema Ligera Día Claro",
-    label: "Claro",
-    price: 19,
-    stock: 7,
-    skin: "Piel Mixta",
-    description: "Cobertura de día, ligera, para usar bajo el maquillaje.",
-    body: "#FBF6EE",
-    cap: "#B7A48A",
-    wash: "#EFE6DA",
-    image: "/carrusel/ambar.jpg",
-  },
-  {
-    id: "camelia", brand: "Natura", badge: "Descuento por tiempo limitado",
-    name: "Crema Calma Camelia",
-    label: "Camelia",
-    price: 25,
-    stock: 5,
-    skin: "Piel Sensible",
-    description: "Atenúa el enrojecimiento con camelia y centella.",
-    body: "#F8EEEA",
-    cap: "#C98B84",
-    wash: "#F6E4E1",
-    image: "/carrusel/equilibrio.jpg",
-  },
-  {
-    id: "leche", brand: "Natura", badge: "Agotado",
-    name: "Leche Limpiadora Suave",
-    label: "Suave",
-    price: 15,
-    stock: 0,
-    skin: "Piel Sensible",
-    description: "Desmaquilla y limpia sin perfume intenso.",
-    body: "#F7F4EF",
-    cap: "#8E8A84",
-    wash: "#E8E6E1",
-    image: "/carrusel/lino.jpg",
-  },
-  {
+{
     id: "perfume-rosa", brand: "Natura", badge: "Pocas unidades", category: "Perfumes",
     name: "Body Splash Fresa y Vainilla Dorada", variant: "Fresa y vainilla dorada 200ml", price: 32, stock: 1,
     description: "Deliciosa e irresistible con notas dulces de fresa y vainilla dorada 200ml.",
     image: "/productos/natura-bodysplash-fresa-vainilla.png"
   },
-  {
-    id: "perfume-vainilla", brand: "Avon", category: "Perfumes",
-    name: "Eau de Toilette Vainilla", price: 24, stock: 6,
-    description: "Cálido y dulce, para el día a día.", image: "/carrusel/nube.jpg"
-  },
-  {
-    id: "perfume-citrico", brand: "Natura", category: "Perfumes",
-    name: "Body Splash Cítrico", price: 15, stock: 8,
-    description: "Fresco y ligero, ideal después de la ducha.", image: "/carrusel/bruma.jpg"
-  },
-  {
-    id: "perfume-noche", brand: "Avon", badge: "Nuevo aroma", category: "Perfumes",
-    name: "Perfume Noche", price: 36, stock: 4,
-    description: "Intenso, con fondo amaderado.", image: "/carrusel/lino.jpg"
-  },
-  {
+{
     id: "deo-roll", brand: "Natura", badge: "Más vendido", category: "Desodorantes",
     name: "Desodorante Roll-on", hideName: true,
     variant: "Desodorante antitranspirante Roll-on Avellana y Cassis", variantLabel: "Tipo", price: 6, stock: 14,
     description: "Protección con performance 72h con acción prebiótica. Secado rápido 70ml.",
-    image: "/productos/natura-desodorante-avellana-cassis.png"
+    image: "/productos/deo-avellana-casis.jpg"
   },
-  {
-    id: "deo-spray", brand: "Natura", category: "Desodorantes",
-    name: "Desodorante en Spray", hideName: true,
-    variant: "Desodorante antitranspirante Roll-on con acción prebiótica", variantLabel: "Tipo", price: 6, stock: 10,
-    description: "Secado rápido, sin manchas en la ropa.", image: "/beneficios/envios.jpg"
+{
+    id: "deo-algodao", brand: "Natura", badge: "Nuevo", category: "Desodorantes",
+    name: "Desodorante roll-on Leche de algodón",
+    variant: "Tododia Leite de Algodão 70ml",
+    label: "Tododia",
+    price: 6,
+    stock: 10,
+    description: "Antitranspirante roll-on 72h con acción prebiótica. Aroma suave a leche de algodón. Secado rápido, no mancha la ropa.",
+    image: "/productos/deo-leche-algodon.jpg",
   },
-  {
-    id: "deo-barra", brand: "Avon", category: "Desodorantes",
-    name: "Desodorante en Barra", price: 9, stock: 7,
-    description: "Fórmula cremosa para piel sensible.", image: "/beneficios/cruelty-free.jpg"
+{
+    id: "deo-piel", brand: "Natura", category: "Desodorantes",
+    name: "Desodorante roll-on Piel uniforme",
+    variant: "Tododia Pele Uniforme 70ml",
+    label: "Tododia",
+    price: 6,
+    stock: 10,
+    description: "Antitranspirante roll-on 72h que ayuda a prevenir el oscurecimiento irregular de la piel. Secado rápido.",
+    image: "/productos/deo-piel-uniforme.png",
   },
-  {
-    id: "deo-natural", brand: "Natura", badge: "Agotado", category: "Desodorantes",
-    name: "Desodorante Natural", price: 10, stock: 0,
-    description: "Sin aluminio, con extractos botánicos.", image: "/beneficios/natural-aloe.jpg"
+{
+    id: "deo-erva", brand: "Natura", category: "Desodorantes",
+    name: "Desodorante roll-on Erva Doce",
+    variant: "Natura Erva Doce 70ml",
+    price: 6,
+    stock: 9,
+    description: "Antitranspirante roll-on 72h con aroma fresco a hinojo. Secado rápido y no mancha la ropa.",
+    image: "/productos/deo-erva-doce.jpg",
   },
-  {
-    id: "maq-base", brand: "Natura", category: "Maquillaje",
-    name: "Base Líquida", price: 17, stock: 8,
-    description: "Cobertura media con acabado natural.", image: "/beneficios/dermatologico.jpg"
+{
+    id: "pitanga", brand: "Natura", line: "Ekos", badge: "Nuevo", category: "Cremas",
+    name: "Crema corporal antioxidante",
+    variant: "Ekos Pitanga 400ml",
+    label: "Ekos",
+    price: 17,
+    stock: 8,
+    skin: "Piel Mixta",
+    description: "Crema corporal con pitanga que unifica el tono y aporta antioxidantes a la piel. 400ml.",
+    image: "/productos/ekos-pitanga.jpg",
   },
-  {
-    id: "maq-labial", brand: "Avon", badge: "Más vendido", category: "Maquillaje",
-    name: "Labial Mate", price: 11, stock: 18,
-    description: "Color intenso de larga duración.", image: "/beneficios/natural-flores.jpg"
+{
+    id: "avon-toronja", brand: "Avon", badge: "Nuevo", category: "Skincare",
+    name: "Mascarilla facial 3 en 1",
+    variant: "Avon Care con toronja 75g",
+    price: 9,
+    stock: 8,
+    skin: "Piel Mixta",
+    description: "Mascarilla facial que ilumina, aclara e hidrata. Con toronja, para todo tipo de piel. 75g.",
+    image: "/productos/avon-care-mascarilla-toronja.png",
   },
-  {
-    id: "maq-mascara", brand: "Avon", badge: "Pocas unidades", category: "Maquillaje",
-    name: "Máscara de Pestañas", price: 12, stock: 3,
-    description: "Volumen y definición sin grumos.", image: "/servicios/servicio-madura.jpg"
+{
+    id: "avon-cold", brand: "Avon", category: "Skincare",
+    name: "Cold cream limpiadora facial",
+    variant: "Avon Care 3 en 1",
+    price: 11,
+    stock: 7,
+    skin: "Piel Seca",
+    description: "Crema limpiadora 3 en 1: desmaquilla, nutre e hidrata. Con aceite de soya.",
+    image: "/productos/avon-care-cold-cream.jpg",
   },
-  {
-    id: "maq-rubor", brand: "Natura", category: "Maquillaje",
-    name: "Rubor Compacto", price: 11, stock: 6,
-    description: "Tono rosado que ilumina el rostro.", image: "/servicios/servicio-manchas.jpg"
+{
+    id: "cap-acond-murumuru", brand: "Natura", line: "Ekos", category: "Capilar",
+    name: "Acondicionador Murumuru",
+    variant: "Ekos Murumuru 300ml",
+    price: 16,
+    stock: 8,
+    description: "Acondicionador de la línea Ekos Murumuru que desenreda y nutre el cabello junto al shampoo reconstructor.",
+    image: "/productos/ekos-murumuru-kit.png",
   },
-  {
+{
     id: "cap-shampoo", brand: "Natura", line: "Ekos", category: "Capilar",
     name: "Shampoo Reconstructor Murumuru", variant: "Ekos Murumuru 300ml", price: 16, stock: 11,
     description: "Limpia suavemente y prepara el cabello para la reconstrucción profunda.",
-    image: "/productos/natura-ekos-murumuru-capilar.png"
+    image: "/productos/ekos-murumuru-kit.png"
   },
-  {
-    id: "cap-acondicionador", brand: "Avon", category: "Capilar",
-    name: "Acondicionador Reparador", price: 16, stock: 9,
-    description: "Desenreda y aporta brillo.", image: "/servicios/servicio-corporal.jpg"
-  },
-  {
+{
     id: "cap-mascarilla", brand: "Natura", line: "Ekos", badge: "Más vendido", category: "Capilar",
     name: "Mascarilla Capilar Murumuru", variant: "Tratamiento intensivo Ekos 200g", price: 18, stock: 7,
     description: "Penetra en la fibra capilar reduciendo las puntas abiertas y el quiebre.",
-    image: "/productos/natura-ekos-murumuru-capilar.png"
+    image: "/productos/ekos-murumuru-kit.png"
   },
-  {
-    id: "cap-aceite", brand: "Avon", badge: "Descuento por tiempo limitado", category: "Capilar",
-    name: "Spray capilar hidratante", price: 14, stock: 5,
-    description: "Hidrata el cabello y aporta brillo.", image: "/beneficios/natural-flores.jpg"
-  },
-  {
-    id: "cap-cinco", brand: "Natura", category: "Capilar",
-    name: "Acondicionador hidratante", price: 11, stock: 6,
-    description: "Fórmula nutritiva desenredante para todo tipo de cabello.", image: "/servicios/servicio-limpieza.jpg"
-  },
-  {
-    id: "cap-seis", brand: "Natura", category: "Capilar",
-    name: "Shampoo reconstructor", price: 12, stock: 8,
-    description: "Limpieza profunda y reestructuración capilar.", image: "/servicios/servicio-corporal.jpg"
-  },
-  {
-    id: "cap-siete", brand: "Natura", category: "Capilar",
-    name: "Acondicionador reconstructor", price: 12, stock: 8,
-    description: "Sella las cutículas y repara daños térmicos.", image: "/beneficios/natural-karite.jpg"
-  },
-  {
+{
     id: "cap-ocho", brand: "Natura", line: "Ekos", badge: "Pocas unidades", category: "Capilar",
     name: "Crema para peinar Murumuru", variant: "Ekos Murumuru 150ml", price: 13.5, stock: 2,
     description: "Desenreda, controla el frizz y sella las cutículas del cabello.",
-    image: "/productos/natura-ekos-murumuru-capilar.png"
+    image: "/productos/ekos-murumuru-kit.png"
   },
-  {
+{
     id: "skin-limpiador", brand: "Natura", line: "Chronos", badge: "Nuevo aroma", category: "Skincare",
     name: "Mousse de Limpieza Intensiva", variant: "Biociencia Chronos 85g", price: 18, stock: 10,
     description: "Espuma cremosa y suave que limpia profundamente eliminando impurezas y controlando la oleosidad.",
     image: "/productos/natura-chronos-mousse-limpieza.jpg"
   },
-  {
+{
     id: "skin-serum", brand: "Natura", line: "Chronos", badge: "Más vendido", category: "Skincare",
     name: "Desmaquillante Bifásico Intensivo", variant: "Biociencia Chronos 150ml", price: 22, stock: 8,
     description: "Retira hasta el maquillaje a prueba de agua sin agredir la piel ni dejar residuo oleoso.",
     image: "/productos/natura-chronos-desmaquillante-bifasico.jpg"
   },
-  {
+{
     id: "skin-tonico", brand: "Natura", line: "Chronos", category: "Skincare",
     name: "Agua Micelar Desmaquillante Suave", variant: "Biociencia Chronos 150ml", price: 16, stock: 9,
     description: "Fórmula suave sin enjuague que limpia, desmaquilla, protege la microbiota e hidrata por 8 horas.",
     image: "/productos/natura-chronos-agua-micelar.jpg"
   },
-  {
+{
     id: "skin-mascarilla", brand: "Natura", line: "Chronos", badge: "Descuento por tiempo limitado", category: "Skincare",
     name: "Aceite de Limpieza Desmaquillante", variant: "Biociencia Chronos 100ml", price: 24, stock: 5,
     description: "Aceite limpiador que disuelve suavemente maquillaje, protector solar e impurezas dejando la piel sedosa.",
     image: "/productos/natura-chronos-aceite-limpieza.png"
   },
-  {
-    id: "skin-cinco", brand: "Natura", category: "Skincare",
-    name: "Gel exfoliante facial", price: 15, stock: 6,
-    description: "Microesferas purificantes para renovación celular suave.", image: "/beneficios/natural-aloe.jpg"
-  },
-  {
-    id: "skin-seis", brand: "Natura", category: "Skincare",
-    name: "Tónico purificante astringente", price: 15, stock: 6,
-    description: "Controla el brillo y refina los poros dilatados.", image: "/servicios/servicio-limpieza.jpg"
-  },
-  {
-    id: "skin-siete", brand: "Natura", category: "Skincare",
-    name: "Serum biohidratante intensivo", price: 26, stock: 4,
-    description: "Ácido hialurónico vegetal y prebióticos de máxima penetración.", image: "/beneficios/natural-flores.jpg"
-  },
-  {
-    id: "skin-ocho", brand: "Natura", category: "Skincare",
-    name: "Crema gel antifatiga contorno de ojos", price: 19, stock: 5,
-    description: "Reduce bolsas, ojeras y líneas finas con cafeína botánica.", image: "/servicios/servicio-madura.jpg"
-  },
-  {
+{
     id: "set-regalo", brand: "Natura", badge: "Descuento por tiempo limitado", category: "Sets",
     name: "Set de cuidado diario", variant: "5 jabones + crema corporal + body splash de fresa y vainilla dorada",
     variantLabel: "Incluye", price: 50, stock: 4,
     description: "5 jabones + crema corporal + body splash de fresa y vainilla dorada.",
-    image: "/beneficios/natural-karite.jpg"
+    image: "/productos/set-fresa-vainilla.jpg"
   },
-  {
+{
     id: "set-facial", brand: "Natura", badge: "Más vendido", category: "Sets",
     name: "Set Cuidado Diario Avellana y Cassis", variant: "5 jabones + crema corporal + desodorante",
     variantLabel: "Incluye", price: 34, stock: 6,
     description: "Kit completo Tododia: 5 jabones en barra de 90g + crema corporal nutrición prebiótica 400ml + desodorante roll-on 70ml.",
-    image: "/productos/natura-set-avellana-cassis.png"
+    image: "/productos/set-avellana-casis.jpg"
   },
-  {
+{
     id: "set-viaje", brand: "Natura", badge: "Pocas unidades", category: "Sets",
     name: "Set Tododia Todanoite", variant: "Crema corporal nocturna + Desodorante roll-on",
     variantLabel: "Incluye", price: 23, stock: 2,
     description: "Crema nocturna para el cuerpo Nutrición Prebiótica + B5 Té de Manzanilla y Lavanda 400ml + Desodorante antitranspirante roll-on.",
-    image: "/productos/natura-set-todanoite-desodorante.jpg"
+    image: "/productos/set-todanoite-algodao.jpg"
   },
-  {
-    id: "set-spa", brand: "Natura", category: "Sets",
-    name: "Set Spa en Casa", price: 33, stock: 5,
-    description: "Exfoliante, mascarilla y aceite corporal.", image: "/beneficios/fondo-beneficios.jpg"
-  },
-  {
+{
     id: "set-cinco", brand: "Natura", line: "Ekos", badge: "Pocas unidades", category: "Sets",
     name: "Set Capilar Reconstructor Murumuru", variant: "Shampoo + Acondicionador + Máscara + Crema peinar",
     variantLabel: "Incluye", price: 43, stock: 3,
     description: "Tratamiento capilar completo con manteca de murumuru que reconstruye la fibra capilar desde la raíz hasta las puntas.",
-    image: "/productos/natura-ekos-murumuru-capilar.png"
-  },
-  {
-    id: "set-seis", brand: "Natura", category: "Sets",
-    name: "Set de hidratación capilar", price: 23.5, stock: 5,
-    description: "Kit completo para lavado, nutrición y brillo sedoso.", image: "/servicios/servicio-limpieza.jpg"
-  },
-  {
-    id: "set-siete", brand: "Natura", category: "Sets",
-    name: "Set capilar anticaída", price: 36, stock: 4,
-    description: "Tratamiento con activos botánicos fortalecedores de folículos.", image: "/beneficios/envios.jpg"
-  },
-  {
-    id: "set-ocho", brand: "Natura", category: "Sets",
-    name: "Set Ritual Relajante Manzanilla", price: 28, stock: 6,
-    description: "Jabón líquido, bruma aromática y crema relajante corporal.", image: "/beneficios/dermatologico.jpg"
-  },
-  {
-    id: "set-nueve", brand: "Natura", category: "Sets",
-    name: "Set Manos y Labios Suaves", price: 21, stock: 7,
-    description: "Pulpa hidratante para manos más bálsamo labial nutritivo.", image: "/beneficios/cruelty-free.jpg"
-  },
-  {
-    id: "set-diez", brand: "Natura", category: "Sets",
-    name: "Set Dúo Perfumería Femenina", price: 42, stock: 5,
-    description: "Fragancia de 100ml más body splash refrescante de cartera.", image: "/beneficios/natural-flores.jpg"
-  },
+    image: "/productos/ekos-murumuru-kit.png"
+  }
 ];
 
 export function formatPrice(value) {

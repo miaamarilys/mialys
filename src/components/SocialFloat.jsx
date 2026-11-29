@@ -1,0 +1,96 @@
+import { useState } from "react";
+import { whatsappLink } from "../data/products.js";
+import { WhatsAppIcon } from "./Icons.jsx";
+
+const LINKS = [
+  {
+    id: "whatsapp",
+    label: "WhatsApp",
+    href: whatsappLink("Hola, quiero información de Mialys Skin."),
+  },
+  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/mialysskin" },
+  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/mialysskin" },
+  { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@mialysskin" },
+  { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/mialysskin" },
+];
+
+export default function SocialFloat() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className={open ? "social-float is-open" : "social-float"}>
+      <div className="social-float-bubbles" hidden={!open}>
+        {LINKS.map((link) => (
+          <a
+            key={link.id}
+            className={`social-bubble is-${link.id}`}
+            href={link.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={link.label}
+          >
+            <SocialGlyph id={link.id} />
+            <span>{link.label}</span>
+          </a>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="social-float-toggle"
+        aria-expanded={open}
+        aria-label={open ? "Cerrar redes" : "Abrir redes y WhatsApp"}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? <CloseGlyph /> : <ChatGlyph />}
+      </button>
+    </div>
+  );
+}
+
+function SocialGlyph({ id }) {
+  if (id === "whatsapp") return <WhatsAppIcon size={20} />;
+  if (id === "instagram") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
+        <rect x="4" y="4" width="16" height="16" rx="4.5" />
+        <circle cx="12" cy="12" r="3.5" />
+        <circle cx="16.6" cy="7.4" r="0.7" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (id === "facebook") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M14.2 20v-6.1h2l.3-2.4h-2.3V9.9c0-.7.2-1.2 1.2-1.2H16.6V6.6c-.3 0-1.1-.1-2.1-.1-2.1 0-3.5 1.3-3.5 3.6v2h-2.3v2.4h2.3V20h3.2Z" />
+      </svg>
+    );
+  }
+  if (id === "tiktok") {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+        <path d="M14.6 3h-2.9v11.6a2.5 2.5 0 1 1-2.5-2.5c.3 0 .5 0 .8.1V9.2a5.4 5.4 0 1 0 4.6 5.4V8.7a7 7 0 0 0 4.1 1.3V7.1a4.2 4.2 0 0 1-4.1-4.1Z" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M12 3a9 9 0 0 0-3.3 17.4c-.1-.8-.1-1.9 0-2.7l1.1-4.6s-.3-.6-.3-1.4c0-1.3.8-2.3 1.7-2.3.8 0 1.2.6 1.2 1.3 0 .8-.5 2-.8 3.1-.2.9.5 1.7 1.4 1.7 1.7 0 3-1.8 3-4.4 0-2.3-1.6-3.9-4-3.9-2.7 0-4.3 2-4.3 4.2 0 .8.3 1.7.7 2.2l-.3 1.1c-.2.1-.4 0-.4.1-1.2-.6-2-2.4-2-3.8 0-3.1 2.3-6 6.5-6 3.4 0 6.1 2.4 6.1 5.7 0 3.4-2.1 6.1-5.1 6.1-1 0-1.9-.5-2.2-1.1l-.6 2.3c-.2.9-.8 1.9-1.2 2.6A9 9 0 1 0 12 3Z" />
+    </svg>
+  );
+}
+
+function ChatGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3h9A2.5 2.5 0 0 1 19 5.5v7A2.5 2.5 0 0 1 16.5 15H10l-3.6 3.2c-.5.4-1.4.1-1.4-.6V15A2.5 2.5 0 0 1 5 12.5v-7Z" />
+    </svg>
+  );
+}
+
+function CloseGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  );
+}

@@ -2,26 +2,11 @@ import { useEffect, useState } from "react";
 import { SparklesIcon } from "./Icons.jsx";
 
 const SLIDES = [
-  {
-    src: "/carrusel/nube.jpg",
-    alt: "Crema corporal Natura Tododia, fresa y vainilla dorada",
-  },
-  {
-    src: "/carrusel/ambar.jpg",
-    alt: "Crema corporal Natura Tododia, avellana y casis",
-  },
-  {
-    src: "/carrusel/bruma.jpg",
-    alt: "Crema corporal Natura Tododia, té de manzanilla y lavanda",
-  },
-  {
-    src: "/carrusel/lino.jpg",
-    alt: "Crema corporal Natura Ekos Maracuyá, antiestrés",
-  },
-  {
-    src: "/carrusel/equilibrio.jpg",
-    alt: "Crema hidratante para las manos Natura Ekos Castanha",
-  },
+  { src: "/carrusel/nube.jpg", alt: "Crema corporal Natura Tododia, fresa y vainilla dorada" },
+  { src: "/productos/crema-avellana-casis.jpg", alt: "Crema corporal Natura Tododia, avellana y casis" },
+  { src: "/carrusel/bruma.jpg", alt: "Crema nocturna Tododia Todanoite, té de manzanilla y lavanda" },
+  { src: "/productos/ekos-maracuja.jpg", alt: "Crema corporal Natura Ekos Maracuyá" },
+  { src: "/productos/ekos-pitanga.jpg", alt: "Crema corporal Natura Ekos Pitanga" },
 ];
 
 const INTERVAL = 4500;

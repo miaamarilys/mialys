@@ -12,6 +12,7 @@ import Header from "./components/Header.jsx";
 import Hero from "./components/Hero.jsx";
 import InfoModal from "./components/InfoModal.jsx";
 import Services from "./components/Services.jsx";
+import SocialFloat from "./components/SocialFloat.jsx";
 
 const CATALOG_CATEGORIES = ["Cremas", "Perfumes", "Desodorantes", "Maquillaje", "Capilar", "Skincare", "Sets"];
 
@@ -59,7 +60,15 @@ export default function App() {
           item.id === product.id ? { ...item, qty: item.qty + 1 } : item
         );
       }
-      return [...current, { id: product.id, name: product.name, price: product.price, qty: 1, stock: product.stock }];
+      return [...current, {
+        id: product.id,
+        name: product.name,
+        variant: product.variant || "",
+        price: product.price,
+        qty: 1,
+        stock: product.stock,
+        image: product.image || "",
+      }];
     });
     setNotice(`${product.name} se añadió al carrito`);
   }
@@ -81,7 +90,11 @@ export default function App() {
   function handlePaymentSuccess(order) {
     setCart([]); // Desmarca todos los productos del catálogo
     setCartSummary(null);
-    setNotice(`¡Pago exitoso! Pedido #${order.id} registrado para envío`);
+    setNotice(
+      order.status === "Pendiente de pago"
+        ? `Pedido #${order.id} registrado. Paga con tarjeta a la cuenta de Mialys Skin`
+        : `¡Pago exitoso! Pedido #${order.id} registrado para envío`
+    );
   }
 
   function handleSelectProduct(product) {
@@ -174,6 +187,10 @@ export default function App() {
         onClose={closeCart}
         onQty={updateQty}
         onOpenCardPay={handleOpenCardPay}
+        onOpenCatalog={(cat) => {
+          setSearchProductId(null);
+          setModalCategory(cat);
+        }}
       />
       <CardPaymentModal
         open={cardPayOpen}
@@ -187,6 +204,7 @@ export default function App() {
           {notice}
         </div>
       )}
+      <SocialFloat />
     </>
   );
 }

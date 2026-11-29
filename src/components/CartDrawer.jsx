@@ -11,7 +11,7 @@ import {
   WhatsAppIcon,
 } from "./Icons.jsx";
 
-export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay }) {
+export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay, onOpenCatalog }) {
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState("");
   const [couponFeedback, setCouponFeedback] = useState({ type: "", text: "" });
@@ -77,9 +77,16 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay 
         {items.length === 0 ? (
           <div className="drawer-empty">
             <p>Tu carrito está vacío.</p>
-            <a className="btn" href="#catalogo" onClick={onClose}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                onClose();
+                onOpenCatalog?.("Todos");
+              }}
+            >
               Ver Catálogo
-            </a>
+            </button>
           </div>
         ) : (
           <>
@@ -107,8 +114,10 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay 
             <ul className="cart-list">
               {items.map((item) => (
                 <li key={item.id}>
-                  <div>
+                  {item.image ? <img className="cart-thumb" src={item.image} alt="" /> : null}
+                  <div className="cart-item-info">
                     <h3>{item.name}</h3>
+                    {item.variant && !item.name.includes(item.variant) ? <p className="cart-variant">{item.variant}</p> : null}
                     <p>{formatPrice(item.price)}</p>
                   </div>
                   <div className="qty">

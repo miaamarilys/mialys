@@ -113,6 +113,7 @@ export async function createOrder({
   total,
   paymentMethod = "Tarjeta de Crédito / Débito",
   notes = "",
+  status = "Pagado",
 }) {
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   const id = `MS-${randomSuffix}`;
@@ -135,7 +136,7 @@ export async function createOrder({
     })),
     total: Number(total),
     payment_method: paymentMethod,
-    status: "Pagado",
+    status,
     shipping_date: estimatedShipping,
     tracking_number: `GUIA-${randomSuffix}`,
     carrier: "Servientrega",

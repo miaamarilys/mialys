@@ -1955,6 +1955,7 @@ h2,
   position: absolute;
   top: 0;
   right: 0;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   width: min(420px, 100%);
@@ -7566,8 +7567,8 @@ body:not(.is-admin) .spot-upload {
   outline: none;
 }
 
-/* DRAWER LATERAL DE DETALLE DE PEDIDO */
-.drawer-backdrop {
+/* DRAWER LATERAL DE DETALLE DE PEDIDO (solo el portal; no el carrito) */
+div.drawer-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(40, 20, 28, 0.45);

@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from "react";
 import { formatPrice, whatsappLink } from "../data/products.js";
+import { TRANSFER_QR, TRANSFER_URL } from "../config/store.js";
 import { usePhotos } from "../hooks/usePhotos.js";
 import About from "./About.jsx";
 import {
@@ -19,14 +20,6 @@ const NAME = { name: "nombre", label: "Nombre completo", autoComplete: "name" };
 const PHONE = { name: "telefono", label: "Teléfono / WhatsApp", type: "tel", autoComplete: "tel" };
 const EMAIL = { name: "correo", label: "Correo electrónico", type: "email", autoComplete: "email" };
 const ID_DOC = { name: "cedula", label: "Cédula o RUC", inputMode: "numeric" };
-
-const BANK_ACCOUNT = [
-  ["Banco", "Banco Pichincha"],
-  ["Tipo de cuenta", "Ahorros"],
-  ["Número de cuenta", "2200000000"],
-  ["Titular", "Mialys Skin"],
-  ["Cédula / RUC", "0900000000001"],
-];
 
 const BANKS = ["Banco Pichincha", "Banco Guayaquil", "Banco del Pacífico", "Produbanco", "Banco Bolivariano", "Banco Internacional", "Cooperativa u otro"];
 
@@ -50,9 +43,9 @@ const PAYMENTS = [
   {
     id: "transferencia",
     label: "Transferencia bancaria",
-    title: "Transfiere a nuestra cuenta",
-    note: "Haz la transferencia con estos datos y luego llena el formulario para confirmar tu pedido.",
-    submit: "Confirmar transferencia",
+    title: "Transferencia con Deuna",
+    note: "Escanea el código o abre el enlace. El dinero llega a la cuenta de la tienda. El nombre del titular no se muestra en esta página.",
+    submit: "Avisar por WhatsApp",
     fields: [
       NAME,
       ID_DOC,
@@ -138,7 +131,7 @@ const FAQS_DATA = [
     category: "productos",
     categoryLabel: "Productos y Calidad",
     question: "¿Tienen tienda física donde pueda comprar directamente?",
-    answer: "Operamos como boutique online con centro de distribución en Guayaquil. Este modelo nos permite ofrecerte precios más accesibles, promociones exclusivas y despacho directo y seguro hasta la puerta de tu hogar.",
+    answer: "Por ahora vendemos en línea y enviamos a todo el país. Elige tus productos en el catálogo y coordinamos el pago y el envío por WhatsApp.",
   },
   {
     id: "pago-1",
@@ -371,7 +364,9 @@ function PaymentForm({ method, cart, onCancel }) {
       const value = (values[name] || "").trim();
       if (value) lines.push(`- ${label.replace(/ \(opcional.*\)/, "")}: ${value}`);
     });
-    if (method.id === "transferencia") lines.push("", "Adjunto la foto del comprobante en este chat.");
+    if (method.id === "transferencia") {
+      lines.push("", `Pagué por Deuna: ${TRANSFER_URL}`, "Adjunto la foto del comprobante en este chat.");
+    }
     if (cart.length) {
       lines.push("", "Mi pedido:");
       cart.forEach((item) => lines.push(`- ${item.qty} x ${item.name} (${formatPrice(item.price * item.qty)})`));
@@ -448,7 +443,7 @@ function PaymentForm({ method, cart, onCancel }) {
 
 const SENT_TEXT = {
   tarjeta: "Se abrió WhatsApp con tus datos. En unos minutos te enviamos el enlace de pago seguro para tu tarjeta.",
-  transferencia: "Se abrió WhatsApp con tus datos. Envía la foto del comprobante en ese chat y confirmamos tu pedido.",
+  transferencia: "Se abrió WhatsApp con tu pedido. Cuando termines la transferencia en Deuna, envía la foto del comprobante en ese chat.",
   contraentrega: "Se abrió WhatsApp con tu dirección. Te confirmamos la cobertura y el día de entrega.",
   paypal: "Se abrió WhatsApp con tus datos. Te enviaremos la solicitud de pago a tu correo de PayPal.",
 };
@@ -531,34 +526,18 @@ function CardPreview({ name, brand }) {
 }
 
 function BankBox({ total }) {
-  const [copied, setCopied] = useState("");
-
-  function copy(label, value) {
-    navigator.clipboard?.writeText(value);
-    setCopied(label);
-    window.setTimeout(() => setCopied(""), 1500);
-  }
-
   return (
     <div className="pay-aside bank-box">
+      <img className="bank-qr" src={TRANSFER_QR} alt="Código para transferir con Deuna" />
+      <p className="bank-qr-amount">{total ? formatPrice(total) : "El monto es el de tu pedido"}</p>
+      <a className="bank-qr-link" href={TRANSFER_URL} target="_blank" rel="noopener noreferrer">
+        Abrir Deuna y transferir
+      </a>
       <ol className="bank-steps">
-        <li>Transfiere{total ? ` ${formatPrice(total)}` : ""} a esta cuenta.</li>
-        <li>Llena tus datos.</li>
-        <li>Envía el comprobante por WhatsApp.</li>
+        <li>Escanea el código o abre Deuna.</li>
+        <li>Transfiere{total ? ` ${formatPrice(total)}` : " el total del pedido"}.</li>
+        <li>Envía la foto del comprobante por WhatsApp.</li>
       </ol>
-      <dl className="bank-data">
-        {BANK_ACCOUNT.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>
-              {value}
-              <button type="button" className="bank-copy" onClick={() => copy(label, value)}>
-                {copied === label ? "¡Copiado!" : "Copiar"}
-              </button>
-            </dd>
-          </div>
-        ))}
-      </dl>
     </div>
   );
 }

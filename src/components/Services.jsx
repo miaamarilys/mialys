@@ -7,7 +7,7 @@ const SERVICES = [
     duration: "80 min",
     price: 50,
     text: "Eliminamos las impurezas que opacan tu piel y la revitalizamos con nutrientes concentrados y fototerapia.",
-    fallback: "/servicios/servicio-limpieza.jpg",
+    fallback: "/productos/natura-chronos-agua-micelar.jpg",
   },
   {
     id: "servicio-madura",
@@ -15,7 +15,7 @@ const SERVICES = [
     duration: "90 min",
     price: 65,
     text: "Disminuye la aparición de arrugas y líneas de expresión, aportando firmeza y luminosidad a la piel.",
-    fallback: "/servicios/servicio-madura.jpg",
+    fallback: "/productos/ekos-castanha-manos.jpg",
   },
   {
     id: "servicio-manchas",
@@ -23,7 +23,7 @@ const SERVICES = [
     duration: "60 min",
     price: 50,
     text: "Atenúa notablemente las manchas de la piel y ayuda a unificar el tono para un rostro más parejo.",
-    fallback: "/servicios/servicio-manchas.jpg",
+    fallback: "/productos/ekos-pitanga.jpg",
   },
   {
     id: "servicio-corporal",
@@ -31,15 +31,8 @@ const SERVICES = [
     duration: "70 min",
     price: 45,
     text: "Hidrata y suaviza el cuerpo con un masaje suave, texturas nutritivas y un ambiente cálido de descanso.",
-    fallback: "/servicios/servicio-corporal.jpg",
+    fallback: "/carrusel/nube.jpg",
   },
-];
-
-const LOCAL_SLOTS = [
-  { id: "local-1", label: "Fachada del local", fallback: "/local/local-fachada.jpg" },
-  { id: "local-2", label: "Área de atención", fallback: "/local/local-atencion.jpg" },
-  { id: "local-3", label: "Espacio de productos", fallback: "/local/local-productos.jpg" },
-  { id: "local-4", label: "Detalle del local", fallback: "/local/local-detalle.jpg" },
 ];
 
 export default function Services({ onOpenCatalog }) {
@@ -87,30 +80,6 @@ export default function Services({ onOpenCatalog }) {
               </article>
             );
           })}
-        </div>
-
-        <div className="local-block">
-          <div className="section-head">
-            <div>
-              <p className="eyebrow">Nuestro local</p>
-              <h2 id="local-title">Conoce el espacio Mialys Skin</h2>
-            </div>
-            <p className="section-note">Fotos del local para que veas el lugar antes de visitarnos.</p>
-          </div>
-
-          <div className="local-grid">
-            {LOCAL_SLOTS.map((slot) => {
-              const photo = photoOf(slot.id, slot.fallback);
-              return (
-                <figure className="local-card" key={slot.id}>
-                  <div className={photo ? "local-photo has-photo" : "local-photo"}>
-                    {photo ? <img src={photo} alt={slot.label} loading="lazy" /> : null}
-                  </div>
-                  <figcaption>{slot.label}</figcaption>
-                </figure>
-              );
-            })}
-          </div>
         </div>
 
         <div className="services-cta">
