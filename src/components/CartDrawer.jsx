@@ -15,8 +15,9 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay,
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState("");
   const [couponFeedback, setCouponFeedback] = useState({ type: "", text: "" });
+  const [zone, setZone] = useState("quito");
 
-  const summary = calculateCartSummary(items, appliedCoupon);
+  const summary = calculateCartSummary(items, appliedCoupon, zone);
   const message = buildOrderMessage(items, summary.total);
 
   useEffect(() => {
@@ -187,6 +188,13 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay,
             </div>
 
             <footer className="drawer-foot">
+              <div className="form-group cart-zone">
+                <label htmlFor="cart-zone">¿El paquete va a Quito?</label>
+                <select id="cart-zone" value={zone} onChange={(e) => setZone(e.target.value)}>
+                  <option value="quito">Sí, dentro de Quito</option>
+                  <option value="fuera">No, fuera de Quito</option>
+                </select>
+              </div>
               <div className="cart-breakdown">
                 <div className="breakdown-row">
                   <span>Subtotal</span>
@@ -199,11 +207,17 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay,
                   </div>
                 )}
                 <div className="breakdown-row">
-                  <span>Envío</span>
+                  <span>Envío {zone === "fuera" ? "fuera de Quito" : "en Quito"}</span>
                   <span className={summary.shipping === 0 ? "shipping-free-tag" : undefined}>
                     {summary.shipping === 0 ? "¡GRATIS!" : formatPrice(summary.shipping)}
                   </span>
                 </div>
+                {summary.outsideExtra > 0 && (
+                  <div className="breakdown-row">
+                    <span>Recargo fuera de Quito</span>
+                    <span>{formatPrice(summary.outsideExtra)}</span>
+                  </div>
+                )}
                 <div className="breakdown-row is-total">
                   <span>Total</span>
                   <strong>{formatPrice(summary.total)}</strong>

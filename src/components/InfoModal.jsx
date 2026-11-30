@@ -2,7 +2,6 @@ import { useEffect, useState, useMemo } from "react";
 import { formatPrice, whatsappLink } from "../data/products.js";
 import { TRANSFER_QR, TRANSFER_URL } from "../config/store.js";
 import { usePhotos } from "../hooks/usePhotos.js";
-import About from "./About.jsx";
 import {
   ChevronDownIcon,
   HelpCircleIcon,
@@ -28,13 +27,11 @@ const PAYMENTS = [
     id: "tarjeta",
     label: "Tarjeta de crédito y débito",
     title: "Paga con tu tarjeta",
-    note: "Por seguridad no pedimos el número ni el código de tu tarjeta: los ingresas en el enlace de pago seguro que te enviamos.",
-    submit: "Solicitar enlace de pago",
+    note: "Esta página no cobra la tarjeta ni pide el número. Dejas tu nombre y teléfono, y por WhatsApp te enviamos el enlace para pagar.",
+    submit: "Pedir enlace por WhatsApp",
     fields: [
-      { name: "marca", label: "Tipo de tarjeta", type: "chips", options: ["Visa", "Mastercard", "Diners", "American Express"], full: true },
-      { ...NAME, label: "Nombre como aparece en la tarjeta", autoComplete: "cc-name" },
+      NAME,
       ID_DOC,
-      { name: "modalidad", label: "Forma de pago", type: "select", options: ["Pago corriente", "Diferido a 3 meses", "Diferido a 6 meses", "Diferido a 12 meses"] },
       EMAIL,
       { ...PHONE, full: true },
     ],
@@ -76,7 +73,7 @@ const PAYMENTS = [
     id: "paypal",
     label: "PayPal",
     title: "Paga con PayPal",
-    note: "Te enviamos una solicitud de pago al correo de tu cuenta PayPal. Puedes pagar con tu saldo o con las tarjetas guardadas en PayPal.",
+    note: "PayPal no se cobra en esta página. Dejas tu correo y te escribimos por WhatsApp para coordinar el pago.",
     submit: "Solicitar pago por PayPal",
     fields: [
       { name: "paypal", label: "Correo de tu cuenta PayPal", type: "email", autoComplete: "email", full: true },
@@ -138,15 +135,15 @@ const FAQS_DATA = [
     category: "pagos",
     categoryLabel: "Pagos y Seguridad",
     question: "¿Qué métodos de pago tienen disponibles?",
-    answer: "Aceptamos transferencia bancaria directa (Banco Pichincha, Banco Guayaquil, Pacífico, Produbanco), tarjetas de crédito y débito (Visa, Mastercard, Diners) con opción de diferido, PayPal y pago contra entrega en efectivo (según cobertura de tu ciudad).",
+    answer: "Puedes transferir con Deuna, pedir por WhatsApp el enlace para pagar con tarjeta, o coordinar PayPal y pago contra entrega. Esta página no cobra la tarjeta ni ofrece diferidos.",
   },
   {
     id: "pago-2",
     category: "pagos",
     categoryLabel: "Pagos y Seguridad",
-    highlight: "Pasarelas Certificadas",
+    highlight: "Sin datos de tarjeta",
     question: "¿Es seguro pagar con tarjeta en Mialys Skin?",
-    answer: "Totalmente seguro. No almacenamos datos sensibles ni números de tarjeta en nuestra plataforma. El cobro se procesa a través de pasarelas de pago bancarias con cifrado SSL de grado bancario y autenticación segura.",
+    answer: "No escribes el número de la tarjeta en la tienda. El pedido se anota aquí y el enlace de pago te llega por WhatsApp. Hasta que ese enlace esté configurado, el botón abre el chat y no hace el cobro.",
   },
   {
     id: "pago-3",
@@ -205,7 +202,6 @@ export default function InfoModal({ type, onClose, cart = [] }) {
         {type === "pagos" && <Payments cart={cart} />}
         {type === "envios" && <Shipping onClose={onClose} />}
         {type === "faq" && <Faq onClose={onClose} />}
-        {type === "nosotros" && <About onClose={onClose} />}
       </div>
     </div>
   );
@@ -402,7 +398,6 @@ function PaymentForm({ method, cart, onCancel }) {
       </div>
 
       <div className="pay-layout">
-        {method.id === "tarjeta" && <CardPreview name={values.nombre} brand={values.marca} />}
         {method.id === "transferencia" && <BankBox total={total} />}
         {method.id === "contraentrega" && <CashBox total={total} paying={values.efectivo} />}
         {method.id === "paypal" && <PaypalBox total={total} />}
@@ -442,7 +437,7 @@ function PaymentForm({ method, cart, onCancel }) {
 }
 
 const SENT_TEXT = {
-  tarjeta: "Se abrió WhatsApp con tus datos. En unos minutos te enviamos el enlace de pago seguro para tu tarjeta.",
+  tarjeta: "Se abrió WhatsApp con tus datos. El cobro de la tarjeta no se hace en esta página: te enviamos el enlace por ese chat.",
   transferencia: "Se abrió WhatsApp con tu pedido. Cuando termines la transferencia en Deuna, envía la foto del comprobante en ese chat.",
   contraentrega: "Se abrió WhatsApp con tu dirección. Te confirmamos la cobertura y el día de entrega.",
   paypal: "Se abrió WhatsApp con tus datos. Te enviaremos la solicitud de pago a tu correo de PayPal.",
@@ -495,33 +490,6 @@ function PayField({ field, value, error, onChange }) {
         />
       )}
     </label>
-  );
-}
-
-function CardPreview({ name, brand }) {
-  return (
-    <div className="pay-aside">
-      <div className="card-mock" aria-hidden="true">
-        <div className="card-mock-top">
-          <span className="card-chip" />
-          <span className="card-brand">{brand || "Mialys Skin"}</span>
-        </div>
-        <p className="card-number">•••• •••• •••• ••••</p>
-        <div className="card-mock-bottom">
-          <span>
-            <small>Titular</small>
-            {name?.trim() || "TU NOMBRE"}
-          </span>
-          <span>
-            <small>Vence</small>
-            ••/••
-          </span>
-        </div>
-      </div>
-      <p className="pay-aside-note">
-        <LockIcon /> El número de la tarjeta lo escribes solo en el enlace seguro.
-      </p>
-    </div>
   );
 }
 

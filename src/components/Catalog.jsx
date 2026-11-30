@@ -527,29 +527,6 @@ function ProductDetail({ product, photo, onAdd, onClose }) {
 
           <p className="detail-desc">{product.description}</p>
 
-          <dl className="detail-specs">
-            <div>
-              <dt>Marca</dt>
-              <dd>{brandOf(product)}</dd>
-            </div>
-            <div>
-              <dt>Categoría</dt>
-              <dd>{CATEGORY_LABELS[groupOf(product)]}</dd>
-            </div>
-            {product.variant && (
-              <div>
-                <dt>{product.variantLabel || "Aroma"}</dt>
-                <dd>{product.variant}</dd>
-              </div>
-            )}
-            {product.skin && (
-              <div>
-                <dt>Tipo de piel</dt>
-                <dd>{product.skin.replace("Piel ", "")}</dd>
-              </div>
-            )}
-          </dl>
-
           <div className="detail-buy">
             <div className="detail-qty" role="group" aria-label="Cantidad">
               <button

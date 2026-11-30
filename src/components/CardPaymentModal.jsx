@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { formatPrice } from "../services/cartService.js";
 import { createOrder } from "../services/orderService.js";
 import { calculateCartSummary, whatsappLink } from "../data/products.js";
@@ -21,10 +21,15 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
   const [completedOrder, setCompletedOrder] = useState(null);
+  const [zone, setZone] = useState(summary?.zone || "quito");
+
+  useEffect(() => {
+    if (open && summary?.zone) setZone(summary.zone);
+  }, [open, summary?.zone]);
 
   if (!open) return null;
 
-  const finalSummary = summary || calculateCartSummary(items);
+  const finalSummary = calculateCartSummary(items, summary?.couponApplied?.code || null, zone);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -46,6 +51,9 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
         total: finalSummary.total,
         paymentMethod: "Tarjeta — pendiente de enlace seguro",
         status: "Pendiente de pago",
+        shipping: finalSummary.shipping,
+        shippingZone: finalSummary.zone,
+        city: zone === "quito" ? "Quito" : "Fuera de Quito",
         notes: `Pago con tarjeta por ${formatPrice(finalSummary.total)}. ${
           finalSummary.couponApplied ? `Cupón: ${finalSummary.couponApplied.code}. ` : ""
         }Envío: ${finalSummary.shipping === 0 ? "Gratis" : formatPrice(finalSummary.shipping)}`,
@@ -116,9 +124,15 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
                 </div>
               )}
               <div className="pay-summary-row">
-                <span>Envío:</span>
+                <span>Envío {finalSummary.zone === "fuera" ? "fuera de Quito" : "en Quito"}:</span>
                 <span>{finalSummary.shipping === 0 ? "¡GRATIS!" : formatPrice(finalSummary.shipping)}</span>
               </div>
+              {finalSummary.outsideExtra > 0 && (
+                <div className="pay-summary-row">
+                  <span>Incluye recargo fuera de Quito:</span>
+                  <span>{formatPrice(finalSummary.outsideExtra)}</span>
+                </div>
+              )}
               <div className="pay-summary-row is-total">
                 <span>Total a pagar con tarjeta:</span>
                 <strong>{formatPrice(finalSummary.total)}</strong>
@@ -159,6 +173,14 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
+            </div>
+
+            <div className="form-group">
+              <label>Zona de envío *</label>
+              <select value={zone} onChange={(e) => setZone(e.target.value)}>
+                <option value="quito">Quito</option>
+                <option value="fuera">Fuera de Quito (tiene recargo de envío)</option>
+              </select>
             </div>
 
             <div className="form-group">

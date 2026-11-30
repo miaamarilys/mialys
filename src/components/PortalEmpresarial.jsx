@@ -35,8 +35,6 @@ import {
   UserIcon,
   UsersIcon,
   CreditCardIcon,
-  LockIcon,
-  BoltIcon,
   PhoneIcon,
   TruckIcon,
 } from "./Icons.jsx";
@@ -50,6 +48,7 @@ const COURIERS = [
 ];
 
 const ORDER_STATUS_MAP = {
+  "Pendiente de pago": { label: "Pendiente de pago", badgeClass: "status-wait" },
   "En preparación": { label: "En preparación", badgeClass: "status-prep" },
   "Enviado": { label: "Enviado en camino", badgeClass: "status-sent" },
   "Entregado": { label: "Entregado", badgeClass: "status-done" },
@@ -57,8 +56,29 @@ const ORDER_STATUS_MAP = {
   "Cancelado": { label: "Cancelado", badgeClass: "status-cancelled" },
 };
 
+const ORDER_STATUS_OPTIONS = [
+  "Pendiente de pago",
+  "Pagado",
+  "En preparación",
+  "Enviado",
+  "Entregado",
+  "Cancelado",
+];
+
+function orderZone(order) {
+  if (order?.shipping_zone === "quito" || order?.shipping_zone === "fuera") return order.shipping_zone;
+  const text = `${order?.city || ""} ${order?.customer_address || ""}`.toLowerCase();
+  return text.includes("quito") ? "quito" : "fuera";
+}
+
+function orderZoneLabel(order) {
+  return orderZone(order) === "quito" ? "Quito" : "Fuera de Quito";
+}
+
 function getStatusIcon(status, size = 15) {
   switch (status) {
+    case "Pendiente de pago":
+      return <CreditCardIcon size={size} />;
     case "En preparación":
       return <PackageIcon size={size} />;
     case "Enviado":
@@ -184,6 +204,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
             whatsapp: "0998444418",
             freeShippingMin: 35.0,
             standardShipping: 3.5,
+            outsideQuitoExtra: 2.5,
             storeName: "Mialys Skin Cosméticos",
             city: "Guayaquil / Quito, Ecuador",
           };
@@ -192,6 +213,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
         whatsapp: "0998444418",
         freeShippingMin: 35.0,
         standardShipping: 3.5,
+        outsideQuitoExtra: 2.5,
         storeName: "Mialys Skin Cosméticos",
         city: "Guayaquil / Quito, Ecuador",
       };
@@ -241,7 +263,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
         showToastMsg("¡Bienvenido al Portal Empresarial Mialys Skin!");
       } else {
         setAuthLoading(false);
-        setAuthError("Credenciales inválidas. Usa admin@mialys.com / admin123");
+        setAuthError("Correo o contraseña incorrectos.");
       }
     }, 400);
   }
@@ -251,12 +273,6 @@ export default function PortalEmpresarial({ onBackToStore }) {
     localStorage.removeItem("mialys_auth");
     document.body.classList.remove("is-admin");
     setSelectedOrder(null);
-  }
-
-  function fillDemo() {
-    setEmail("admin@mialys.com");
-    setPassword("admin123");
-    setAuthError("");
   }
 
   // -------------------------------------------------------------
@@ -576,12 +592,15 @@ export default function PortalEmpresarial({ onBackToStore }) {
     const monthlyOrders = orders.filter((o) => {
       if (!o.created_at) return false;
       const d = new Date(o.created_at);
-      return d.getMonth() === currentMonth && d.getFullYear() === currentYear && o.status !== "Cancelado";
+      return d.getMonth() === currentMonth && d.getFullYear() === currentYear && o.status !== "Cancelado" && o.status !== "Pendiente de pago";
     });
 
     const monthlyTotal = monthlyOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+    const awaitingPayment = orders.filter((o) => o.status === "Pendiente de pago");
     const pendingOrders = orders.filter((o) => o.status === "En preparación" || o.status === "Pagado");
     const inTransitOrders = orders.filter((o) => o.status === "Enviado");
+    const quitoOrders = orders.filter((o) => o.status !== "Cancelado" && orderZone(o) === "quito");
+    const outsideOrders = orders.filter((o) => o.status !== "Cancelado" && orderZone(o) === "fuera");
 
     // Producto más vendido
     const productSales = {};
@@ -608,7 +627,10 @@ export default function PortalEmpresarial({ onBackToStore }) {
       monthlyTotal,
       monthlyCount: monthlyOrders.length,
       pendingCount: pendingOrders.length,
+      awaitingPaymentCount: awaitingPayment.length,
       inTransitCount: inTransitOrders.length,
+      quitoCount: quitoOrders.length,
+      outsideCount: outsideOrders.length,
       topProduct,
       totalProducts: products.length,
       inStockCount,
@@ -622,7 +644,9 @@ export default function PortalEmpresarial({ onBackToStore }) {
   // Filtro de pedidos
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      if (orderFilter !== "todos" && o.status !== orderFilter) return false;
+      if (orderFilter === "por-despachar") {
+        if (o.status !== "En preparación" && o.status !== "Pagado") return false;
+      } else if (orderFilter !== "todos" && o.status !== orderFilter) return false;
       if (orderSearch.trim()) {
         const q = orderSearch.toLowerCase();
         const matchesName = (o.customer_name || "").toLowerCase().includes(q);
@@ -831,7 +855,6 @@ export default function PortalEmpresarial({ onBackToStore }) {
       <div className="portal-login-screen">
         <div className="portal-login-box">
           <div className="portal-brand-head">
-            <span className="portal-badge-pill"><LockIcon size={14} /> Acceso Administrativo</span>
             <h1 className="portal-brand-title">Mialys Skin</h1>
             <p className="portal-brand-sub">Portal Empresarial y Logística Integral</p>
           </div>
@@ -863,10 +886,6 @@ export default function PortalEmpresarial({ onBackToStore }) {
 
             <button type="submit" className="portal-btn-primary" disabled={authLoading}>
               {authLoading ? "Verificando credenciales..." : "Ingresar al Portal Empresarial →"}
-            </button>
-
-            <button type="button" className="portal-btn-demo" onClick={fillDemo}>
-              <BoltIcon size={14} /> Cargar Credenciales Demo (1 Clic)
             </button>
           </form>
 
@@ -917,7 +936,9 @@ export default function PortalEmpresarial({ onBackToStore }) {
           >
             <span className="nav-icon"><PackageIcon size={18} /></span>
             <span className="nav-label">Pedidos y Logística</span>
-            {metrics.pendingCount > 0 && <span className="nav-badge">{metrics.pendingCount}</span>}
+            {metrics.awaitingPaymentCount + metrics.pendingCount > 0 && (
+              <span className="nav-badge">{metrics.awaitingPaymentCount + metrics.pendingCount}</span>
+            )}
           </button>
 
           <button
@@ -1029,38 +1050,68 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 <div className="kpi-data">
                   <span className="kpi-label">Ventas del Mes</span>
                   <strong className="kpi-value">{formatPrice(metrics.monthlyTotal)}</strong>
-                  <span className="kpi-sub">{metrics.monthlyCount} pedidos registrados</span>
+                  <span className="kpi-sub">{metrics.monthlyCount} pedidos ya pagados</span>
                 </div>
               </div>
 
-              <div className="kpi-card kpi-pending">
+              <button
+                type="button"
+                className="kpi-card kpi-pending"
+                onClick={() => {
+                  setOrderFilter("Pendiente de pago");
+                  setActiveTab("orders");
+                }}
+              >
+                <div className="kpi-icon-wrap"><CreditCardIcon size={22} /></div>
+                <div className="kpi-data">
+                  <span className="kpi-label">Pendiente de pago</span>
+                  <strong className="kpi-value">{metrics.awaitingPaymentCount}</strong>
+                  <span className="kpi-sub">Tarjeta, aún no se despacha</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="kpi-card kpi-pending"
+                onClick={() => {
+                  setOrderFilter("por-despachar");
+                  setActiveTab("orders");
+                }}
+              >
                 <div className="kpi-icon-wrap"><PackageIcon size={22} /></div>
                 <div className="kpi-data">
                   <span className="kpi-label">Por Despachar</span>
                   <strong className="kpi-value">{metrics.pendingCount}</strong>
-                  <span className="kpi-sub">En preparación o pagados</span>
+                  <span className="kpi-sub">Pagados, en preparación</span>
                 </div>
-              </div>
+              </button>
 
-              <div className="kpi-card kpi-transit">
+              <button
+                type="button"
+                className="kpi-card kpi-transit"
+                onClick={() => {
+                  setOrderFilter("Enviado");
+                  setActiveTab("orders");
+                }}
+              >
                 <div className="kpi-icon-wrap"><TruckIcon size={22} /></div>
                 <div className="kpi-data">
                   <span className="kpi-label">En Camino</span>
                   <strong className="kpi-value">{metrics.inTransitCount}</strong>
                   <span className="kpi-sub">Con guía activa</span>
                 </div>
-              </div>
+              </button>
+            </div>
 
-              <div className="kpi-card kpi-bestseller">
-                <div className="kpi-icon-wrap"><SparklesIcon size={22} /></div>
-                <div className="kpi-data">
-                  <span className="kpi-label">Más Vendido</span>
-                  <strong className="kpi-value-sm" title={metrics.topProduct.name}>
-                    {metrics.topProduct.name}
-                  </strong>
-                  <span className="kpi-sub">{metrics.topProduct.qty} unidades vendidas</span>
-                </div>
-              </div>
+            <div className="shipping-control">
+              <p>
+                <strong>Envíos:</strong> {metrics.quitoCount} en Quito y {metrics.outsideCount} fuera de Quito.
+                Fuera de Quito suma un recargo de {formatPrice(Number(storeSettings.outsideQuitoExtra ?? 2.5))} sobre el envío de Quito
+                ({formatPrice(Number(storeSettings.standardShipping ?? 3.5))}). Desde {formatPrice(Number(storeSettings.freeShippingMin ?? 35))} el envío base es gratis y el recargo de fuera de Quito se mantiene.
+              </p>
+              <button type="button" className="warning-btn" onClick={() => setActiveTab("settings")}>
+                Ajustar costos de envío
+              </button>
             </div>
 
             {/* ALERTA DE STOCK BAJO */}
@@ -1118,6 +1169,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                           <td>
                             <strong>{o.customer_name}</strong>
                             <span className="table-sub">{o.customer_phone}</span>
+                            <span className="table-sub">{orderZoneLabel(o)}{Number(o.shipping) > 0 ? ` · envío ${formatPrice(o.shipping)}` : ""}</span>
                           </td>
                           <td style={{ textAlign: "center" }}>
                             <span className="clean-qty-text">{(o.items || []).length} prod.</span>
@@ -1207,14 +1259,21 @@ export default function PortalEmpresarial({ onBackToStore }) {
               </div>
 
               <div className="status-filter-pills">
-                {["todos", "En preparación", "Enviado", "Entregado", "Pagado", "Cancelado"].map((st) => (
+                {[
+                  ["todos", "Todos los pedidos"],
+                  ["Pendiente de pago", "Pendiente de pago"],
+                  ["por-despachar", "Por despachar"],
+                  ["Enviado", "En camino"],
+                  ["Entregado", "Entregado"],
+                  ["Cancelado", "Cancelado"],
+                ].map(([st, label]) => (
                   <button
                     key={st}
                     type="button"
                     className={orderFilter === st ? "pill-btn is-active" : "pill-btn"}
                     onClick={() => setOrderFilter(st)}
                   >
-                    {st === "todos" ? "Todos los pedidos" : st}
+                    {label}
                   </button>
                 ))}
               </div>
@@ -1261,6 +1320,10 @@ export default function PortalEmpresarial({ onBackToStore }) {
                               <span className="address-snippet" title={o.customer_address}>
                                 {o.customer_address || "Sin dirección"}
                               </span>
+                              <span className="table-sub">
+                                {orderZoneLabel(o)}
+                                {Number(o.shipping) > 0 ? ` · envío ${formatPrice(o.shipping)}` : ""}
+                              </span>
                             </td>
                             <td style={{ textAlign: "center" }}>
                               <span className="clean-qty-text">{(o.items || []).length} prod.</span>
@@ -1274,11 +1337,11 @@ export default function PortalEmpresarial({ onBackToStore }) {
                                 value={o.status || "En preparación"}
                                 onChange={(e) => handleUpdateOrderStatus(o.id, e.target.value)}
                               >
-                                <option value="En preparación">En preparación</option>
-                                <option value="Enviado">Enviado (En camino)</option>
-                                <option value="Entregado">Entregado</option>
-                                <option value="Pagado">Pagado</option>
-                                <option value="Cancelado">Cancelado</option>
+                                {ORDER_STATUS_OPTIONS.map((status) => (
+                                  <option key={status} value={status}>
+                                    {status === "Enviado" ? "Enviado (En camino)" : status}
+                                  </option>
+                                ))}
                               </select>
                             </td>
                             <td>
@@ -1860,7 +1923,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                   </div>
 
                   <div className="form-group">
-                    <label>Costo de Envío Estándar ($ USD)</label>
+                    <label>Costo de Envío en Quito ($ USD)</label>
                     <input
                       type="number"
                       step="0.5"
@@ -1871,6 +1934,22 @@ export default function PortalEmpresarial({ onBackToStore }) {
                       }
                       required
                     />
+                    <small>Se cobra cuando el paquete se entrega dentro de Quito y la compra no llega al envío gratis.</small>
+                  </div>
+
+                  <div className="form-group">
+                    <label>Recargo fuera de Quito ($ USD)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={storeSettings.outsideQuitoExtra ?? 2.5}
+                      onChange={(e) =>
+                        setStoreSettings({ ...storeSettings, outsideQuitoExtra: Number(e.target.value) })
+                      }
+                      required
+                    />
+                    <small>Se suma siempre que el paquete sale de Quito, aunque el envío base sea gratis.</small>
                   </div>
                 </div>
 
@@ -1932,11 +2011,11 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     value={selectedOrder.status || "En preparación"}
                     onChange={(e) => handleUpdateOrderStatus(selectedOrder.id, e.target.value)}
                   >
-                    <option value="En preparación">En preparación</option>
-                    <option value="Enviado">Enviado (En camino)</option>
-                    <option value="Entregado">Entregado</option>
-                    <option value="Pagado">Pagado</option>
-                    <option value="Cancelado">Cancelado</option>
+                    {ORDER_STATUS_OPTIONS.map((status) => (
+                      <option key={status} value={status}>
+                        {status === "Enviado" ? "Enviado (En camino)" : status}
+                      </option>
+                    ))}
                   </select>
 
                   <button
@@ -1974,6 +2053,14 @@ export default function PortalEmpresarial({ onBackToStore }) {
                   <span className="data-lbl">Dirección de Entrega:</span>
                   <strong>{selectedOrder.customer_address || "Sin dirección registrada"}</strong>
                 </div>
+                <div className="data-address">
+                  <span className="data-lbl">Zona de envío:</span>
+                  <strong>
+                    {orderZoneLabel(selectedOrder)}
+                    {orderZone(selectedOrder) === "fuera" ? " · incluye recargo" : ""}
+                    {Number(selectedOrder.shipping) > 0 ? ` · ${formatPrice(selectedOrder.shipping)}` : ""}
+                  </strong>
+                </div>
               </div>
 
               {/* PRODUCTOS COMPRADOS */}
@@ -1996,7 +2083,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 </div>
 
                 <div className="drawer-order-total">
-                  <span>Total Pagado:</span>
+                  <span>{selectedOrder.status === "Pendiente de pago" ? "Total por cobrar:" : "Total del pedido:"}</span>
                   <strong>{formatPrice(selectedOrder.total)}</strong>
                 </div>
               </div>

@@ -9,6 +9,8 @@ export default function Header({
   onOpenModal,
   onSelectProduct,
   onOpenInfo,
+  onOpenAbout,
+  onGoHome,
   onOpenBusiness,
   onNavigate,
   catalogOpen = false,
@@ -60,13 +62,14 @@ export default function Header({
 
   function leave() {
     setMenuOpen(false);
-    onNavigate?.();
+    if (aboutOpen) onGoHome?.();
+    else onNavigate?.();
   }
 
   return (
-    <header className="header">
+    <header className={catalogOpen && contactOpen ? "header is-over-catalog" : "header"}>
       <div className="wrap header-bar">
-        <a className="logo" href={`${linkBase}#inicio`} onClick={leave}>
+        <a className="logo" href={aboutOpen ? "/" : `${linkBase}#inicio`} onClick={leave}>
           <BrandMark />
           <span className="logo-word">Mialys Skin</span>
         </a>
@@ -83,7 +86,7 @@ export default function Header({
 
         <nav id="site-nav" className={menuOpen ? "nav is-open" : "nav"}>
           <a
-            href={`${linkBase}#inicio`}
+            href={aboutOpen ? "/" : `${linkBase}#inicio`}
             className={current === "inicio" ? "is-active" : undefined}
             aria-current={current === "inicio" ? "true" : undefined}
             onClick={leave}
@@ -106,19 +109,20 @@ export default function Header({
             Catálogo
           </button>
 
-          <button
-            type="button"
+          <a
+            href="/sobre-nosotros"
             className={current === "nosotros" ? "nav-drop is-active" : "nav-drop"}
-            aria-current={current === "nosotros" ? "true" : undefined}
-            onClick={() => {
+            aria-current={current === "nosotros" ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
               setContactOpen(false);
               setMenuOpen(false);
-              onOpenInfo("nosotros");
+              onOpenAbout?.();
             }}
           >
             <AboutIcon />
             Sobre Nosotros
-          </button>
+          </a>
 
           <div className={contactOpen ? "nav-catalog is-open" : "nav-catalog"}>
             <button

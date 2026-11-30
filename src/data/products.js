@@ -8,6 +8,28 @@ export const SKIN_TYPES = ["Piel Seca", "Piel Grasa", "Piel Mixta", "Piel Sensib
 
 export const FREE_SHIPPING_THRESHOLD = 35.0;
 export const STANDARD_SHIPPING = 3.5;
+export const OUTSIDE_QUITO_EXTRA = 2.5;
+
+export function getShippingRules() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("mialys_store_settings") || "null");
+    return {
+      standard: Number(saved?.standardShipping ?? STANDARD_SHIPPING),
+      extraOutside: Number(saved?.outsideQuitoExtra ?? OUTSIDE_QUITO_EXTRA),
+      freeMin: Number(saved?.freeShippingMin ?? FREE_SHIPPING_THRESHOLD),
+    };
+  } catch {
+    return {
+      standard: STANDARD_SHIPPING,
+      extraOutside: OUTSIDE_QUITO_EXTRA,
+      freeMin: FREE_SHIPPING_THRESHOLD,
+    };
+  }
+}
+
+export function isQuitoZone(value) {
+  return String(value || "").toLowerCase().includes("quito");
+}
 
 export const COUPONS = {
   BIENVENIDA10: {
@@ -303,10 +325,12 @@ export function whatsappLink(message) {
   return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 
-export function calculateCartSummary(items, couponCode = null) {
+export function calculateCartSummary(items, couponCode = null, zone = "quito") {
   const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
   let discount = 0;
   let couponApplied = null;
+  const rules = getShippingRules();
+  const outside = zone === "fuera";
 
   if (couponCode && COUPONS[couponCode.trim().toUpperCase()]) {
     const coupon = COUPONS[couponCode.trim().toUpperCase()];
@@ -320,20 +344,25 @@ export function calculateCartSummary(items, couponCode = null) {
     }
   }
 
-  const freeShippingByThreshold = subtotal >= FREE_SHIPPING_THRESHOLD;
+  const freeShippingByThreshold = subtotal >= rules.freeMin;
   const freeShippingByCoupon = couponApplied?.type === "free_shipping";
   const isFreeShipping = (freeShippingByThreshold || freeShippingByCoupon) && subtotal > 0;
-  const shipping = subtotal === 0 ? 0 : isFreeShipping ? 0 : STANDARD_SHIPPING;
+  const baseShipping = subtotal === 0 || isFreeShipping ? 0 : rules.standard;
+  const outsideExtra = subtotal === 0 || !outside ? 0 : rules.extraOutside;
+  const shipping = Number((baseShipping + outsideExtra).toFixed(2));
   const total = Math.max(0, Number((subtotal - discount + shipping).toFixed(2)));
 
   return {
     subtotal,
     discount,
     shipping,
+    baseShipping,
+    outsideExtra,
+    zone: outside ? "fuera" : "quito",
     total,
     isFreeShipping,
     couponApplied,
-    neededForFreeShipping: Math.max(0, Number((FREE_SHIPPING_THRESHOLD - subtotal).toFixed(2))),
-    progressPercent: Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100)),
+    neededForFreeShipping: Math.max(0, Number((rules.freeMin - subtotal).toFixed(2))),
+    progressPercent: Math.min(100, Math.round((subtotal / rules.freeMin) * 100)),
   };
 }

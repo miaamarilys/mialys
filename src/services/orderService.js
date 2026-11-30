@@ -4,6 +4,27 @@ const ORDERS_STORAGE_KEY = "mialys_orders_data";
 
 const INITIAL_SAMPLE_ORDERS = [
   {
+    id: "MS-4105",
+    customer_name: "Andrea Cueva",
+    customer_phone: "0998765432",
+    customer_email: "",
+    customer_address: "Av. Amazonas y Naciones Unidas, Quito",
+    city: "Quito",
+    shipping_zone: "quito",
+    shipping: 3.5,
+    items: [
+      { id: "nube", name: "Crema corporal nutrición prebiótica (Fresa)", qty: 1, price: 17 },
+    ],
+    total: 20.5,
+    payment_method: "Tarjeta — pendiente de enlace seguro",
+    status: "Pendiente de pago",
+    shipping_date: "",
+    tracking_number: "",
+    carrier: "",
+    notes: "Espera el enlace de pago con tarjeta. Aún no se despacha.",
+    created_at: new Date().toISOString(),
+  },
+  {
     id: "MS-4102",
     customer_name: "Valeria Mendoza",
     customer_phone: "0987654321",
@@ -14,6 +35,9 @@ const INITIAL_SAMPLE_ORDERS = [
       { id: "perfume-rosa", name: "Body Splash Fresa y Vainilla", qty: 1, price: 32 },
     ],
     total: 66.0,
+    shipping: 2.5,
+    shipping_zone: "fuera",
+    city: "Guayaquil",
     payment_method: "Tarjeta de Crédito (Visa •••• 4242)",
     status: "En preparación",
     shipping_date: "15/11/2026",
@@ -33,6 +57,9 @@ const INITIAL_SAMPLE_ORDERS = [
       { id: "deo-roll", name: "Desodorante Roll-on Natura", qty: 2, price: 6 },
     ],
     total: 29.0,
+    shipping: 3.5,
+    shipping_zone: "quito",
+    city: "Quito",
     payment_method: "Tarjeta de Débito (Mastercard •••• 8812)",
     status: "Enviado",
     shipping_date: "14/11/2026",
@@ -43,6 +70,12 @@ const INITIAL_SAMPLE_ORDERS = [
   },
 ];
 
+function withShippingZone(order) {
+  if (order.shipping_zone === "quito" || order.shipping_zone === "fuera") return order;
+  const text = `${order.city || ""} ${order.customer_address || ""}`.toLowerCase();
+  return { ...order, shipping_zone: text.includes("quito") ? "quito" : "fuera" };
+}
+
 function getLocalOrders() {
   try {
     const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
@@ -50,7 +83,16 @@ function getLocalOrders() {
       localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(INITIAL_SAMPLE_ORDERS));
       return INITIAL_SAMPLE_ORDERS;
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw).map(withShippingZone);
+    const ids = parsed.map((order) => order.id);
+    const onlyOldSamples =
+      ids.length === 2 && ids.includes("MS-4102") && ids.includes("MS-4098");
+    if (onlyOldSamples && !parsed.some((order) => order.status === "Pendiente de pago")) {
+      const next = [INITIAL_SAMPLE_ORDERS[0], ...parsed];
+      saveLocalOrders(next);
+      return next;
+    }
+    return parsed;
   } catch {
     return INITIAL_SAMPLE_ORDERS;
   }
@@ -114,6 +156,9 @@ export async function createOrder({
   paymentMethod = "Tarjeta de Crédito / Débito",
   notes = "",
   status = "Pagado",
+  shipping = 0,
+  shippingZone = "",
+  city = "",
 }) {
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
   const id = `MS-${randomSuffix}`;
@@ -135,6 +180,9 @@ export async function createOrder({
       price: it.price,
     })),
     total: Number(total),
+    shipping: Number(shipping || 0),
+    shipping_zone: shippingZone || (String(customerAddress).toLowerCase().includes("quito") ? "quito" : "fuera"),
+    city: city || "",
     payment_method: paymentMethod,
     status,
     shipping_date: estimatedShipping,

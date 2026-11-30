@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { whatsappLink } from "../data/products.js";
+import { STORE_URL } from "../config/store.js";
 import { WhatsAppIcon } from "./Icons.jsx";
 
 const LINKS = [
@@ -16,9 +17,31 @@ const LINKS = [
 
 export default function SocialFloat() {
   const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  async function copyStoreLink() {
+    try {
+      await navigator.clipboard.writeText(STORE_URL);
+    } catch {
+      window.prompt("Copia el enlace de la tienda", STORE_URL);
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  }
 
   return (
     <div className={open ? "social-float is-open" : "social-float"}>
+      {open && (
+        <div className="share-card">
+          <img src="/qr-mialys.svg" width="72" height="72" alt="Código QR para abrir la tienda Mialys Skin" />
+          <div>
+            <p>Escanea el QR o comparte el enlace</p>
+            <button type="button" onClick={copyStoreLink}>
+              {copied ? "Enlace copiado" : "Copiar enlace"}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="social-float-bubbles" hidden={!open}>
         {LINKS.map((link) => (
           <a

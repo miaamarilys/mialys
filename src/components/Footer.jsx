@@ -18,9 +18,20 @@ const LINKS = [
   ["faq", "Preguntas frecuentes"],
 ];
 
-export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog }) {
+export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAbout, onLeaveAbout }) {
   function go(event, id) {
-    if (id === "faq" || id === "nosotros") {
+    if (id === "nosotros") {
+      event.preventDefault();
+      onOpenAbout?.();
+      return;
+    }
+    if (onLeaveAbout && id !== "faq") {
+      event.preventDefault();
+      if (id === "catalogo" || id === "novedades") onOpenCatalog?.("Todos");
+      onLeaveAbout(id);
+      return;
+    }
+    if (id === "faq") {
       event.preventDefault();
       onOpenInfo?.(id);
       return;
@@ -52,7 +63,7 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog }) {
         <div>
           <h3>Escanea y compra</h3>
           <p>
-            Este código abre la tienda en el celular. Desde el carrito se paga con tarjeta y el valor se acredita en la cuenta de Mialys Skin.
+            Este código abre la tienda en el celular. El pedido se confirma por WhatsApp; la tarjeta no se cobra en esta página.
           </p>
           <a href={STORE_URL} target="_blank" rel="noopener noreferrer">{STORE_URL.replace("https://", "")}</a>
         </div>
@@ -62,7 +73,7 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog }) {
           <h3>Enlaces rápidos</h3>
           <nav className="footer-links" aria-label="Pie de página">
             {LINKS.map(([id, label]) => (
-              <a key={id} href={id === "faq" || id === "novedades" || id === "nosotros" ? "#" : `#${id}`} onClick={(event) => go(event, id)}>
+              <a key={id} href={id === "nosotros" ? "/sobre-nosotros" : id === "faq" || id === "novedades" ? "#" : `#${id}`} onClick={(event) => go(event, id)}>
                 {label}
               </a>
             ))}
