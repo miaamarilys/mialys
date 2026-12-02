@@ -1,13 +1,14 @@
-import { useState } from "react";
-import { whatsappLink } from "../data/products.js";
+import { useEffect, useRef, useState } from "react";
 import { STORE_URL } from "../config/store.js";
-import { WhatsAppIcon } from "./Icons.jsx";
+import { SendIcon, WhatsAppIcon } from "./Icons.jsx";
+import { customerChatId, subscribeChats } from "../services/chatService.js";
+import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
 
 const LINKS = [
   {
     id: "whatsapp",
-    label: "WhatsApp",
-    href: whatsappLink("Hola, quiero información de Mialys Skin."),
+    label: "Chat",
+    href: "#",
   },
   { id: "instagram", label: "Instagram", href: "https://www.instagram.com/mialysskin" },
   { id: "facebook", label: "Facebook", href: "https://www.facebook.com/mialysskin" },
@@ -15,9 +16,62 @@ const LINKS = [
   { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/mialysskin" },
 ];
 
-export default function SocialFloat() {
+export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = false }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [chatOpen, setChatOpen] = useState(Boolean(forceChatOpen && customer));
+  const [draft, setDraft] = useState("");
+  const [messages, setMessages] = useState([]);
+  const boardRef = useRef(null);
+  const visitor = customer;
+  const chatId = customerChatId(customer);
+
+  async function loadThread(person = visitor) {
+    const id = customerChatId(person);
+    if (!id) {
+      setMessages([]);
+      return;
+    }
+    const list = await getWhatsAppConversations();
+    const convo = list.find((c) => c.phone === id);
+    setMessages(convo?.messages || []);
+  }
+
+  useEffect(() => {
+    if (forceChatOpen && customer) {
+      setChatOpen(true);
+      setOpen(false);
+    }
+  }, [forceChatOpen, customer]);
+
+  useEffect(() => {
+    loadThread(customer);
+    const timer = window.setInterval(() => loadThread(customer), 2500);
+    const stop = subscribeChats(() => loadThread(customer));
+    return () => {
+      window.clearInterval(timer);
+      stop();
+    };
+  }, [customer]);
+
+  useEffect(() => {
+    if (boardRef.current) boardRef.current.scrollTop = boardRef.current.scrollHeight;
+  }, [messages.length, chatOpen]);
+
+  async function sendStoreReply(e) {
+    e.preventDefault();
+    if (!visitor || !draft.trim()) return;
+    const text = draft.trim();
+    setDraft("");
+    await sendWhatsAppMessage({
+      to: chatId,
+      text,
+      name: visitor.name,
+      source: "tienda",
+      direction: "in",
+    });
+    loadThread(visitor);
+  }
 
   async function copyStoreLink() {
     try {
@@ -42,8 +96,61 @@ export default function SocialFloat() {
           </div>
         </div>
       )}
+      {chatOpen && (
+        <div className="store-chat">
+          <header>
+            <div>
+              <strong>Mialys Skin</strong>
+              <span>Chat de la tienda</span>
+            </div>
+            <button type="button" onClick={() => setChatOpen(false)} aria-label="Cerrar chat">×</button>
+          </header>
+          {!visitor ? (
+            <div className="store-chat-start">
+              <p>Regístrate o inicia sesión para chatear. Cada usuario tiene su conversación.</p>
+              <button type="button" onClick={onNeedAuth}>Crear cuenta / Entrar</button>
+            </div>
+          ) : (
+            <>
+              <div className="store-chat-board" ref={boardRef}>
+                {messages.length === 0 && <p className="store-chat-hint">Escribe tu consulta. Te respondemos desde el portal.</p>}
+                {messages.map((m) => (
+                  <div key={m.id} className={m.direction === "in" ? "wa-msg is-out" : "wa-msg is-in"}>
+                    <p>{m.text}</p>
+                  </div>
+                ))}
+              </div>
+              <form className="store-chat-bar" onSubmit={sendStoreReply}>
+                <input
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder="Escribe un mensaje"
+                />
+                <button type="submit" aria-label="Enviar" disabled={!draft.trim()}>
+                  <SendIcon size={15} />
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      )}
       <div className="social-float-bubbles" hidden={!open}>
-        {LINKS.map((link) => (
+        {LINKS.map((link) =>
+          link.id === "whatsapp" ? (
+            <button
+              key={link.id}
+              type="button"
+              className="social-bubble is-whatsapp"
+              aria-label={link.label}
+              onClick={() => {
+                setChatOpen(true);
+                setOpen(false);
+              }}
+            >
+              <SocialGlyph id={link.id} />
+              <span>{link.label}</span>
+            </button>
+          ) : (
           <a
             key={link.id}
             className={`social-bubble is-${link.id}`}
@@ -55,7 +162,8 @@ export default function SocialFloat() {
             <SocialGlyph id={link.id} />
             <span>{link.label}</span>
           </a>
-        ))}
+          )
+        )}
       </div>
       <button
         type="button"

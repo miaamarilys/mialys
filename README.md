@@ -92,3 +92,35 @@ El proyecto se encuentra conectado a Supabase PostgreSQL. Para configurar un ent
    VITE_STORAGE_BUCKET=photos
    ```
 4. El servidor local enlazara automaticamente los endpoints de la API con tu base de datos.
+
+---
+
+## WhatsApp Cloud API (chat de la tienda)
+
+El boton de WhatsApp de la tienda y la pestaña **Chat WhatsApp** del portal pueden enviar mensajes con la API de Meta.
+
+1. En [Meta for Developers](https://developers.facebook.com/) abre tu app → WhatsApp → **Paso 1. Pruebalo**.
+2. Pulsa **Generar token**.
+3. Copia `WHATSAPP_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID` a un archivo `.env` (usa `.env.example` como guia).
+4. En prueba, agrega tu celular real como destinatario de prueba.
+5. Reinicia `npm run dev`.
+6. Webhook (mensajes entrantes): URL `https://tu-dominio/api/whatsapp/webhook` y verify token `mialys-webhook`.
+
+Hasta que el token este en `.env`, la tienda sigue abriendo WhatsApp Web (`wa.me`) como respaldo. Un numero no puede usar a la vez la app de WhatsApp Business y Cloud API.
+
+---
+
+## Cobro con tarjeta (PayPhone)
+
+La tienda **no pide el numero de tarjeta**. El cliente paga en el formulario seguro de PayPhone (Visa, Mastercard, Diners).
+
+1. Crea cuenta en [Payphone Business](https://www.payphone.app/) y un usuario desarrollador.
+2. Crea una aplicacion tipo **WEB** con tu dominio (`https://mialys.vercel.app`) y URL de respuesta `https://mialys.vercel.app/api/payments/callback`.
+3. Copia Token y Store ID a `.env`:
+   ```env
+   PAYPHONE_TOKEN=tu_token
+   PAYPHONE_STORE_ID=tu_store_id
+   PAY_PUBLIC_URL=https://mialys.vercel.app
+   ```
+4. En local, registra tambien `http://localhost:5173` y reinicia `npm run dev`.
+5. El pedido queda **Pendiente de pago** hasta que PayPhone confirma; entonces pasa a **Pagado**.

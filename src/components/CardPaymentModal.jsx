@@ -3,6 +3,7 @@ import { formatPrice } from "../services/cartService.js";
 import { createOrder } from "../services/orderService.js";
 import { calculateCartSummary, whatsappLink } from "../data/products.js";
 import { CARD_PAYMENT_URL } from "../config/store.js";
+import { getPaymentStatus, prepareCardPayment } from "../services/paymentService.js";
 import {
   CloseIcon,
   CheckIcon,
@@ -22,10 +23,17 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
   const [error, setError] = useState("");
   const [completedOrder, setCompletedOrder] = useState(null);
   const [zone, setZone] = useState(summary?.zone || "quito");
+  const [gateway, setGateway] = useState({ configured: false });
 
   useEffect(() => {
     if (open && summary?.zone) setZone(summary.zone);
   }, [open, summary?.zone]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    getPaymentStatus().then(setGateway);
+    return undefined;
+  }, [open]);
 
   if (!open) return null;
 
@@ -49,7 +57,7 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
         customerAddress: address,
         items,
         total: finalSummary.total,
-        paymentMethod: "Tarjeta — pendiente de enlace seguro",
+        paymentMethod: gateway.configured ? "Tarjeta PayPhone (pendiente)" : "Tarjeta — pendiente de enlace seguro",
         status: "Pendiente de pago",
         shipping: finalSummary.shipping,
         shippingZone: finalSummary.zone,
@@ -59,17 +67,44 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
         }Envío: ${finalSummary.shipping === 0 ? "Gratis" : formatPrice(finalSummary.shipping)}`,
       });
 
-      setCompletedOrder(newOrder);
-      onSuccess?.(newOrder);
+      sessionStorage.setItem("mialys_pending_pay", newOrder.id);
+
+      if (gateway.configured) {
+        const prepared = await prepareCardPayment({
+          orderId: newOrder.id,
+          amount: finalSummary.total,
+          items,
+          customer: {
+            name: name.trim(),
+            phone: phone.trim(),
+            email: email.trim(),
+            address: address.trim(),
+            city: zone === "quito" ? "Quito" : "Fuera de Quito",
+          },
+        });
+        if (!prepared.ok || !prepared.payWithCard) {
+          setError(prepared.error || "PayPhone no pudo abrir el cobro. Revisa el token y el Store ID.");
+          setProcessing(false);
+          return;
+        }
+        window.location.assign(prepared.payWithCard);
+        return;
+      }
+
+      if (CARD_PAYMENT_URL) {
+        window.location.assign(CARD_PAYMENT_URL);
+        return;
+      }
 
       const lines = [
         `Hola, quiero pagar con tarjeta el pedido #${newOrder.id} por ${formatPrice(finalSummary.total)}.`,
         `Nombre: ${name.trim()}`,
         `Teléfono: ${phone.trim()}`,
         `Dirección: ${address.trim()}`,
-        "Por favor envíame el enlace de pago.",
+        "Aún no está conectada la pasarela PayPhone; por favor envíenme el enlace de pago.",
       ];
-      window.open(CARD_PAYMENT_URL || whatsappLink(lines.join("\n")), "_blank", "noopener,noreferrer");
+      window.open(whatsappLink(lines.join("\n")), "_blank", "noopener,noreferrer");
+      setCompletedOrder(newOrder);
     } catch {
       setError("No se pudo registrar el pedido. Intenta de nuevo.");
     } finally {
@@ -96,7 +131,7 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
             <div className="success-box">
               <p><CalendarIcon size={15} /> <strong>Fecha estimada de envío:</strong> {completedOrder.shipping_date}</p>
               <p><MapPinIcon size={15} /> <strong>Dirección de entrega:</strong> {completedOrder.customer_address}</p>
-              <p><TruckIcon size={15} /> <strong>Transportista:</strong> {completedOrder.carrier}</p>
+              <p><TruckIcon size={15} /> <strong>Pedido:</strong> #{completedOrder.id}</p>
             </div>
             <p className="success-tip">
               El envío sale cuando el pago queda acreditado. El nombre del titular de la cuenta no se muestra aquí.
@@ -196,15 +231,22 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
 
             <div className="form-section-title">2. Pago con tarjeta</div>
             <p className="pay-bank-lead">
-              <CreditCardIcon size={16} /> Al confirmar se abre WhatsApp. Ahí te enviamos el enlace para pagar con tarjeta. El dinero entra en la cuenta de la tienda.
+              <CreditCardIcon size={16} />{" "}
+              {gateway.configured
+                ? "Te llevamos al formulario seguro de PayPhone (Visa, Mastercard, Diners). El cobro es real y el número de tarjeta no se escribe en Mialys."
+                : "Falta conectar PayPhone (TOKEN y STORE ID en .env). Hasta entonces el pedido se registra y se coordina el enlace por WhatsApp."}
             </p>
 
             <div className="pay-secure-notice">
-              <LockIcon size={15} /> La tienda no pide ni guarda el número de tu tarjeta.
+              <LockIcon size={15} /> PCI: la tarjeta se ingresa solo en PayPhone, no en esta web.
             </div>
 
             <button type="submit" className="btn btn-full" disabled={processing}>
-              {processing ? "Registrando pedido..." : `Pagar ${formatPrice(finalSummary.total)} con tarjeta`}
+              {processing
+                ? "Abriendo cobro seguro..."
+                : gateway.configured
+                ? `Pagar ${formatPrice(finalSummary.total)} con tarjeta`
+                : `Registrar y pedir enlace (${formatPrice(finalSummary.total)})`}
             </button>
           </form>
         )}

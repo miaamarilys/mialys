@@ -27,8 +27,8 @@ const PAYMENTS = [
     id: "tarjeta",
     label: "Tarjeta de crédito y débito",
     title: "Paga con tu tarjeta",
-    note: "Esta página no cobra la tarjeta ni pide el número. Dejas tu nombre y teléfono, y por WhatsApp te enviamos el enlace para pagar.",
-    submit: "Pedir enlace por WhatsApp",
+    note: "El cobro con tarjeta es real y se hace en PayPhone (Visa, Mastercard, Diners). Mialys no pide ni guarda el número de tu tarjeta.",
+    submit: "Pagar con tarjeta",
     fields: [
       NAME,
       ID_DOC,
@@ -135,7 +135,7 @@ const FAQS_DATA = [
     category: "pagos",
     categoryLabel: "Pagos y Seguridad",
     question: "¿Qué métodos de pago tienen disponibles?",
-    answer: "Puedes transferir con Deuna, pedir por WhatsApp el enlace para pagar con tarjeta, o coordinar PayPal y pago contra entrega. Esta página no cobra la tarjeta ni ofrece diferidos.",
+    answer: "Puedes pagar con tarjeta de forma segura en PayPhone (Visa, Mastercard, Diners), transferir con Deuna, coordinar PayPal o pagar contra entrega. El número de tarjeta no se escribe en la tienda.",
   },
   {
     id: "pago-2",
@@ -170,7 +170,7 @@ const FAQS_DATA = [
   },
 ];
 
-export default function InfoModal({ type, onClose, cart = [] }) {
+export default function InfoModal({ type, onClose, cart = [], onPayWithCard }) {
   useEffect(() => {
     if (!type) return undefined;
     function onKeyDown(event) {
@@ -199,7 +199,7 @@ export default function InfoModal({ type, onClose, cart = [] }) {
           ×
         </button>
         {type === "negocio" && <Business onClose={onClose} />}
-        {type === "pagos" && <Payments cart={cart} />}
+        {type === "pagos" && <Payments cart={cart} onPayWithCard={onPayWithCard} />}
         {type === "envios" && <Shipping onClose={onClose} />}
         {type === "faq" && <Faq onClose={onClose} />}
       </div>
@@ -253,7 +253,7 @@ function Business({ onClose }) {
   );
 }
 
-function Payments({ cart }) {
+function Payments({ cart, onPayWithCard }) {
   const [selected, setSelected] = useState(null);
   const current = PAYMENTS.find((item) => item.id === selected) || PAYMENTS[0];
 
@@ -299,7 +299,13 @@ function Payments({ cart }) {
       </div>
 
       {selected ? (
-        <PaymentForm key={current.id} method={current} cart={cart} onCancel={() => setSelected(null)} />
+        <PaymentForm
+          key={current.id}
+          method={current}
+          cart={cart}
+          onCancel={() => setSelected(null)}
+          onPayWithCard={onPayWithCard}
+        />
       ) : (
         <p className="pay-detail" aria-live="polite">
           Toca un método de pago para ingresar tus datos.
@@ -321,7 +327,7 @@ function Payments({ cart }) {
   );
 }
 
-function PaymentForm({ method, cart, onCancel }) {
+function PaymentForm({ method, cart, onCancel, onPayWithCard }) {
   const [values, setValues] = useState({});
   const [errors, setErrors] = useState({});
   const [sent, setSent] = useState(false);
@@ -354,6 +360,11 @@ function PaymentForm({ method, cart, onCancel }) {
     const next = validate();
     setErrors(next);
     if (Object.keys(next).length) return;
+
+    if (method.id === "tarjeta" && cart.length && onPayWithCard) {
+      onPayWithCard();
+      return;
+    }
 
     const lines = [`Hola, quiero pagar con ${method.label}.`, "", "Mis datos:"];
     method.fields.forEach(({ name, label }) => {
@@ -437,7 +448,7 @@ function PaymentForm({ method, cart, onCancel }) {
 }
 
 const SENT_TEXT = {
-  tarjeta: "Se abrió WhatsApp con tus datos. El cobro de la tarjeta no se hace en esta página: te enviamos el enlace por ese chat.",
+  tarjeta: "Te llevamos al cobro seguro con tarjeta. Si tu carrito está vacío, escríbenos por WhatsApp.",
   transferencia: "Se abrió WhatsApp con tu pedido. Cuando termines la transferencia en Deuna, envía la foto del comprobante en ese chat.",
   contraentrega: "Se abrió WhatsApp con tu dirección. Te confirmamos la cobertura y el día de entrega.",
   paypal: "Se abrió WhatsApp con tus datos. Te enviaremos la solicitud de pago a tu correo de PayPal.",

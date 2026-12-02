@@ -1,4 +1,7 @@
 const { Pool } = require('pg');
+const { handleWhatsApp } = require('./whatsappCloud.cjs');
+const { handlePayments } = require('./payphone.cjs');
+const { handleCustomerAuth } = require('./customerAuth.cjs');
 
 const pool = new Pool({
   host: 'aws-0-ca-central-1.pooler.supabase.com',
@@ -18,6 +21,21 @@ async function handleApiRequest(req, res) {
 
   // Set JSON headers
   res.setHeader('Content-Type', 'application/json');
+
+  if (path.startsWith('/api/whatsapp')) {
+    const handledWa = await handleWhatsApp(req, res, url);
+    if (handledWa) return true;
+  }
+
+  if (path.startsWith('/api/payments')) {
+    const handledPay = await handlePayments(req, res, url);
+    if (handledPay) return true;
+  }
+
+  if (path.startsWith('/api/auth')) {
+    const handledAuth = await handleCustomerAuth(req, res, url);
+    if (handledAuth) return true;
+  }
 
   try {
     // PRODUCTS

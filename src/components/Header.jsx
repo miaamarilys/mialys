@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BagIcon, BrandMark } from "./Icons.jsx";
+import { BagIcon, BrandMark, CloseIcon, MenuIcon } from "./Icons.jsx";
 import SearchBar from "./SearchBar.jsx";
 
 
@@ -11,7 +11,8 @@ export default function Header({
   onOpenInfo,
   onOpenAbout,
   onGoHome,
-  onOpenBusiness,
+  onOpenCustomerAuth,
+  customer,
   onNavigate,
   catalogOpen = false,
   aboutOpen = false,
@@ -79,9 +80,10 @@ export default function Header({
           className="menu-toggle"
           aria-expanded={menuOpen}
           aria-controls="site-nav"
+          aria-label={menuOpen ? "Cerrar menú" : "Abrir menú"}
           onClick={() => setMenuOpen((open) => !open)}
         >
-          {menuOpen ? "Cerrar" : "Menú"}
+          {menuOpen ? <CloseIcon size={20} /> : <MenuIcon size={22} />}
         </button>
 
         <nav id="site-nav" className={menuOpen ? "nav is-open" : "nav"}>
@@ -169,14 +171,14 @@ export default function Header({
         <button
           type="button"
           className="admin-icon-btn"
-          title="Acceso Empresarial / Iniciar Sesión"
-          aria-label="Acceso Empresarial / Iniciar Sesión"
+          title={customer ? customer.name : "Iniciar sesión"}
+          aria-label={customer ? `Cuenta de ${customer.name}` : "Iniciar sesión o registrarse"}
           onClick={() => {
             setMenuOpen(false);
-            onOpenBusiness?.();
+            onOpenCustomerAuth?.();
           }}
         >
-          <BusinessHouseIcon />
+          <UserLineIcon />
         </button>
 
         <button
@@ -290,11 +292,11 @@ function GridIcon() {
   );
 }
 
-function BusinessHouseIcon() {
+function UserLineIcon() {
   return (
-    <svg className="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round">
-      <path d="M3 10.5 12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 13 20v-4.5h-2V20A1.5 1.5 0 0 1 9.5 21.5h-5A1.5 1.5 0 0 1 3 20v-9.5Z" />
-      <path d="M9 10h6" strokeLinecap="round" />
+    <svg className="nav-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
+      <circle cx="12" cy="8" r="3.2" />
+      <path d="M5 19.2c1.3-2.8 3.6-4.2 7-4.2s5.7 1.4 7 4.2" strokeLinecap="round" />
     </svg>
   );
 }

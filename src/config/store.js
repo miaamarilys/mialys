@@ -2,8 +2,8 @@
 export const STORE_URL = "https://mialys.vercel.app";
 
 /**
- * Enlace de cobro con tarjeta (PayPhone, Kushki o link de pago del banco).
- * Vacío: el cliente pide el enlace por WhatsApp y la tienda no muestra la cuenta ni el titular.
+ * Enlace de cobro extra (opcional). El cobro real de tarjeta usa PayPhone
+ * con PAYPHONE_TOKEN y PAYPHONE_STORE_ID en .env.
  */
 export const CARD_PAYMENT_URL = "";
 

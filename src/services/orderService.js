@@ -1,10 +1,44 @@
 import { supabase, isSupabaseConfigured } from "../config/supabase.js";
 
 const ORDERS_STORAGE_KEY = "mialys_orders_data";
+const INVOICE_MIGRATED_KEY = "mialys_orders_invoice_v1";
+
+export function formatOrderNumber(id) {
+  const digits = String(id || "").replace(/\D/g, "");
+  if (!digits) return "0001";
+  return digits.padStart(4, "0").slice(-6);
+}
+
+export function parseOrderNumber(id) {
+  const digits = String(id || "").replace(/\D/g, "");
+  return digits ? parseInt(digits, 10) : 0;
+}
+
+export function nextInvoiceId(orders) {
+  const max = (orders || []).reduce((current, order) => Math.max(current, parseOrderNumber(order.id)), 0);
+  return formatOrderNumber(max + 1);
+}
+
+function daysOpen(order) {
+  if (!order?.created_at) return 0;
+  return Math.floor((Date.now() - new Date(order.created_at).getTime()) / 86400000);
+}
+
+export function isOpenOrder(order) {
+  return order?.status !== "Entregado" && order?.status !== "Cancelado";
+}
+
+export function orderSlaLevel(order) {
+  if (!isOpenOrder(order)) return "ok";
+  const days = daysOpen(order);
+  if (days >= 3) return "danger";
+  if (days >= 2) return "warn";
+  return "ok";
+}
 
 const INITIAL_SAMPLE_ORDERS = [
   {
-    id: "MS-4105",
+    id: "0003",
     customer_name: "Andrea Cueva",
     customer_phone: "0998765432",
     customer_email: "",
@@ -19,13 +53,11 @@ const INITIAL_SAMPLE_ORDERS = [
     payment_method: "Tarjeta — pendiente de enlace seguro",
     status: "Pendiente de pago",
     shipping_date: "",
-    tracking_number: "",
-    carrier: "",
     notes: "Espera el enlace de pago con tarjeta. Aún no se despacha.",
     created_at: new Date().toISOString(),
   },
   {
-    id: "MS-4102",
+    id: "0002",
     customer_name: "Valeria Mendoza",
     customer_phone: "0987654321",
     customer_email: "valeria.m@example.com",
@@ -38,16 +70,14 @@ const INITIAL_SAMPLE_ORDERS = [
     shipping: 2.5,
     shipping_zone: "fuera",
     city: "Guayaquil",
-    payment_method: "Tarjeta de Crédito (Visa •••• 4242)",
+    payment_method: "Tarjeta de Crédito",
     status: "En preparación",
-    shipping_date: "15/11/2026",
-    tracking_number: "SERV-992104",
-    carrier: "Servientrega",
+    shipping_date: "",
     notes: "Entrega preferente por la tarde",
-    created_at: new Date(Date.now() - 3600000 * 5).toISOString(),
+    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
   },
   {
-    id: "MS-4098",
+    id: "0001",
     customer_name: "Carlos Andrade",
     customer_phone: "0991234567",
     customer_email: "carlos.a@example.com",
@@ -60,13 +90,11 @@ const INITIAL_SAMPLE_ORDERS = [
     shipping: 3.5,
     shipping_zone: "quito",
     city: "Quito",
-    payment_method: "Tarjeta de Débito (Mastercard •••• 8812)",
+    payment_method: "Tarjeta de Débito",
     status: "Enviado",
-    shipping_date: "14/11/2026",
-    tracking_number: "LAAR-553210",
-    carrier: "Laar Courier",
-    notes: "Guía entregada al cliente",
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+    shipping_date: "",
+    notes: "Pedido en camino",
+    created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
   },
 ];
 
@@ -76,6 +104,25 @@ function withShippingZone(order) {
   return { ...order, shipping_zone: text.includes("quito") ? "quito" : "fuera" };
 }
 
+function migrateInvoiceIds(orders) {
+  const list = (orders || []).map(withShippingZone);
+  if (list.length && list.every((order) => /^\d{4,}$/.test(String(order.id)))) return list;
+
+  const sorted = [...list].sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
+  const next = sorted.map((order, index) => ({
+    ...order,
+    id: formatOrderNumber(index + 1),
+    tracking_number: "",
+    carrier: "",
+  }));
+  next.reverse();
+  saveLocalOrders(next);
+  try {
+    localStorage.setItem(INVOICE_MIGRATED_KEY, "true");
+  } catch {}
+  return next;
+}
+
 function getLocalOrders() {
   try {
     const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
@@ -83,16 +130,7 @@ function getLocalOrders() {
       localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(INITIAL_SAMPLE_ORDERS));
       return INITIAL_SAMPLE_ORDERS;
     }
-    const parsed = JSON.parse(raw).map(withShippingZone);
-    const ids = parsed.map((order) => order.id);
-    const onlyOldSamples =
-      ids.length === 2 && ids.includes("MS-4102") && ids.includes("MS-4098");
-    if (onlyOldSamples && !parsed.some((order) => order.status === "Pendiente de pago")) {
-      const next = [INITIAL_SAMPLE_ORDERS[0], ...parsed];
-      saveLocalOrders(next);
-      return next;
-    }
-    return parsed;
+    return migrateInvoiceIds(JSON.parse(raw));
   } catch {
     return INITIAL_SAMPLE_ORDERS;
   }
@@ -116,8 +154,8 @@ export async function getOrders() {
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
-        saveLocalOrders(data);
-        return data;
+        const migrated = migrateInvoiceIds(data);
+        return migrated;
       }
     }
   } catch {}
@@ -131,8 +169,7 @@ export async function getOrders() {
         .order("created_at", { ascending: false });
 
       if (!error && data && data.length > 0) {
-        saveLocalOrders(data);
-        return data;
+        return migrateInvoiceIds(data);
       }
     } catch (err) {
       console.warn("Error al cargar pedidos de Supabase, usando respaldo local:", err);
@@ -160,12 +197,8 @@ export async function createOrder({
   shippingZone = "",
   city = "",
 }) {
-  const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  const id = `MS-${randomSuffix}`;
-  
-  const estimatedShipping = new Date(Date.now() + 86400000 * 2)
-    .toISOString()
-    .split("T")[0];
+  const current = getLocalOrders();
+  const id = nextInvoiceId(current);
 
   const newOrder = {
     id,
@@ -185,9 +218,7 @@ export async function createOrder({
     city: city || "",
     payment_method: paymentMethod,
     status,
-    shipping_date: estimatedShipping,
-    tracking_number: `GUIA-${randomSuffix}`,
-    carrier: "Servientrega",
+    shipping_date: "",
     notes,
     created_at: new Date().toISOString(),
   };
@@ -210,8 +241,6 @@ export async function createOrder({
     } catch {}
   }
 
-  // Mantener actualizado en localStorage
-  const current = getLocalOrders();
   const updated = [newOrder, ...current];
   saveLocalOrders(updated);
 

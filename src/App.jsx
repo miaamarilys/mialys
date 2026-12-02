@@ -14,6 +14,12 @@ import Hero from "./components/Hero.jsx";
 import InfoModal from "./components/InfoModal.jsx";
 import Services from "./components/Services.jsx";
 import SocialFloat from "./components/SocialFloat.jsx";
+import CustomerAuthModal from "./components/CustomerAuthModal.jsx";
+import CustomerAuthPage from "./components/CustomerAuthPage.jsx";
+import { getCustomer, subscribeCustomer } from "./services/customerAuth.js";
+import { recordPageVisit } from "./services/visitService.js";
+import { updateOrder } from "./services/orderService.js";
+import { confirmCardPayment } from "./services/paymentService.js";
 
 const CATALOG_CATEGORIES = ["Cremas", "Perfumes", "Desodorantes", "Maquillaje", "Capilar", "Skincare", "Sets"];
 
@@ -24,6 +30,13 @@ function categoryFromUrl() {
 
 function isAboutPath(pathname = window.location.pathname) {
   return pathname.replace(/\/+$/, "") === "/sobre-nosotros";
+}
+
+function customerAuthMode(pathname = window.location.pathname) {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/registro") return "register";
+  if (path === "/login") return "login";
+  return "";
 }
 
 export default function App() {
@@ -42,19 +55,83 @@ export default function App() {
   const [searchProductId, setSearchProductId] = useState(null);
   const [infoType, setInfoType] = useState(null);
   const [aboutPage, setAboutPage] = useState(() => isAboutPath());
+  const [authMode, setAuthMode] = useState(() => customerAuthMode());
+  const [customer, setCustomer] = useState(() => getCustomer());
+  const [customerAuthOpen, setCustomerAuthOpen] = useState(false);
+  const [openStoreChat, setOpenStoreChat] = useState(false);
+
+  useEffect(() => subscribeCustomer(setCustomer), []);
   const count = cart.reduce((sum, item) => sum + item.qty, 0);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("admin") === "true" || window.location.hash === "#empresarial") return;
+    recordPageVisit(window.location.pathname || "/");
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const payId = params.get("id");
+    const clientTx = params.get("clientTransactionId");
+    const pago = params.get("pago");
+    const orderId = params.get("order") || clientTx || sessionStorage.getItem("mialys_pending_pay");
+
+    async function settleCardPayment() {
+      if (payId && clientTx) {
+        const result = await confirmCardPayment({ id: payId, clientTxId: clientTx });
+        if (result.approved && result.orderId) {
+          await updateOrder(result.orderId, {
+            status: "Pagado",
+            payment_method: result.paymentMethod || "Tarjeta PayPhone",
+          });
+          setCart([]);
+          setNotice(`Pago con tarjeta aprobado. Pedido #${result.orderId}`);
+        } else {
+          setNotice(result.error || "El pago con tarjeta no se completó.");
+        }
+        sessionStorage.removeItem("mialys_pending_pay");
+        window.history.replaceState(null, "", window.location.pathname);
+        return;
+      }
+
+      if (pago === "ok" && orderId) {
+        await updateOrder(orderId, { status: "Pagado", payment_method: "Tarjeta PayPhone" });
+        setCart([]);
+        setNotice(`Pago con tarjeta aprobado. Pedido #${orderId}`);
+        sessionStorage.removeItem("mialys_pending_pay");
+        window.history.replaceState(null, "", window.location.pathname);
+        return;
+      }
+
+      if (pago === "fail" || pago === "cancel") {
+        setNotice(
+          pago === "cancel"
+            ? "Cancelaste el pago con tarjeta. Tu carrito se mantiene."
+            : "El cobro con tarjeta no fue aprobado."
+        );
+        window.history.replaceState(null, "", window.location.pathname);
+      }
+    }
+
+    settleCardPayment();
+  }, []);
 
   useEffect(() => {
     document.title = aboutPage
       ? "Sobre nosotros — Mialys Skin"
+      : authMode === "register"
+      ? "Registro — Mialys Skin"
+      : authMode === "login"
+      ? "Iniciar sesión — Mialys Skin"
       : "Mialys Skin — Cuidado de la piel";
-  }, [aboutPage]);
+  }, [aboutPage, authMode]);
 
   useEffect(() => {
     function syncFromUrl() {
       const params = new URLSearchParams(window.location.search);
       setBusinessOpen(params.get("admin") === "true" || window.location.hash === "#empresarial");
       setAboutPage(isAboutPath());
+      setAuthMode(customerAuthMode());
     }
     window.addEventListener("popstate", syncFromUrl);
     return () => window.removeEventListener("popstate", syncFromUrl);
@@ -155,6 +232,25 @@ export default function App() {
     window.scrollTo(0, 0);
   }, []);
 
+  const openCustomerAuth = useCallback((mode = "login") => {
+    if (getCustomer()) {
+      setCustomerAuthOpen(true);
+      return;
+    }
+    const path = mode === "register" ? "/registro" : "/login";
+    window.history.pushState({ page: "auth" }, "", path);
+    setAuthMode(mode);
+    setAboutPage(false);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const closeCustomerAuthPage = useCallback((options = {}) => {
+    window.history.pushState({ page: "home" }, "", "/");
+    setAuthMode("");
+    setOpenStoreChat(Boolean(options.openChat));
+    window.scrollTo(0, 0);
+  }, []);
+
   const closeAboutPage = useCallback((hash = "") => {
     const next = hash ? `/${hash.startsWith("#") ? hash : `#${hash}`}` : "/";
     window.history.pushState({ page: "home" }, "", next);
@@ -174,25 +270,36 @@ export default function App() {
 
   return (
     <>
-      <Header
-        count={count}
-        onOpenModal={(cat) => {
-          setSearchProductId(null);
-          setModalCategory(cat);
-        }}
-        onSelectProduct={handleSelectProduct}
-        onOpenInfo={setInfoType}
-        onOpenAbout={openAboutPage}
-        onGoHome={() => closeAboutPage()}
-        onOpenBusiness={handleOpenBusiness}
-        onNavigate={closeModal}
-        catalogOpen={Boolean(modalCategory)}
-        aboutOpen={aboutPage}
-        businessOpen={businessOpen}
-        onOpenCart={() => setCartOpen(true)}
-        linkBase={standalone ? "/" : ""}
-      />
-      {aboutPage ? (
+      {!authMode && (
+        <Header
+          count={count}
+          onOpenModal={(cat) => {
+            setSearchProductId(null);
+            setModalCategory(cat);
+          }}
+          onSelectProduct={handleSelectProduct}
+          onOpenInfo={setInfoType}
+          onOpenAbout={openAboutPage}
+          onGoHome={() => closeAboutPage()}
+          onOpenCustomerAuth={() => openCustomerAuth("login")}
+          customer={customer}
+          onNavigate={closeModal}
+          catalogOpen={Boolean(modalCategory)}
+          aboutOpen={aboutPage}
+          businessOpen={businessOpen}
+          onOpenCart={() => setCartOpen(true)}
+          linkBase={standalone ? "/" : ""}
+        />
+      )}
+      {authMode ? (
+        <CustomerAuthPage
+          mode={authMode}
+          onDone={() => closeCustomerAuthPage({ openChat: true })}
+          onAdminLogin={handleOpenBusiness}
+          onBack={() => closeCustomerAuthPage()}
+          onSwitch={() => openCustomerAuth(authMode === "register" ? "login" : "register")}
+        />
+      ) : aboutPage ? (
         <main className="about-page">
           <About variant="page" />
         </main>
@@ -224,12 +331,14 @@ export default function App() {
           <Contact />
         </main>
       )}
+      {!authMode && (
       <Footer
         onOpenInfo={setInfoType}
         onOpenCatalog={setModalCategory}
         onOpenAbout={openAboutPage}
         onLeaveAbout={aboutPage ? (id) => closeAboutPage(id === "inicio" ? "#inicio" : `#${id}`) : undefined}
       />
+      )}
       <CategoryModal
         category={modalCategory}
         onClose={closeModal}
@@ -239,7 +348,15 @@ export default function App() {
         onUpdateQty={updateQty}
         initialProductId={searchProductId}
       />
-      <InfoModal type={infoType} onClose={closeInfo} cart={cart} />
+      <InfoModal
+        type={infoType}
+        onClose={closeInfo}
+        cart={cart}
+        onPayWithCard={() => {
+          closeInfo();
+          setCardPayOpen(true);
+        }}
+      />
       <CartDrawer
         open={cartOpen}
         items={cart}
@@ -263,7 +380,18 @@ export default function App() {
           {notice}
         </div>
       )}
-      <SocialFloat />
+      {!authMode && (
+        <SocialFloat
+          customer={customer}
+          forceChatOpen={openStoreChat}
+          onNeedAuth={() => openCustomerAuth("register")}
+        />
+      )}
+      <CustomerAuthModal
+        open={customerAuthOpen}
+        customer={customer}
+        onClose={() => setCustomerAuthOpen(false)}
+      />
     </>
   );
 }

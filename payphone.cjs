@@ -1,0 +1,314 @@
+const fs = require("fs");
+const path = require("path");
+
+loadEnvFile();
+
+const STORE_PATH = process.env.VERCEL
+  ? path.join("/tmp", "mialys-payments.json")
+  : path.join(__dirname, ".data", "mialys-payments.json");
+
+function loadEnvFile() {
+  const envPath = path.join(__dirname, ".env");
+  if (!fs.existsSync(envPath)) return;
+  const text = fs.readFileSync(envPath, "utf8");
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq < 1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (!process.env[key]) process.env[key] = value;
+  }
+}
+
+function getConfig() {
+  const token = (process.env.PAYPHONE_TOKEN || "").trim();
+  const storeId = (process.env.PAYPHONE_STORE_ID || "").trim();
+  const apiBase = (process.env.PAYPHONE_API_URL || "https://pay.payphonetodoesposible.com").replace(/\/$/, "");
+  return {
+    token,
+    storeId,
+    apiBase,
+    configured: Boolean(token && storeId),
+  };
+}
+
+function publicUrl(req) {
+  const forced = (process.env.PAY_PUBLIC_URL || process.env.STORE_URL || "").replace(/\/$/, "");
+  if (forced) return forced;
+  const proto = req.headers["x-forwarded-proto"] || "http";
+  const host = req.headers["x-forwarded-host"] || req.headers.host || "localhost:5173";
+  return `${proto}://${host}`;
+}
+
+function toCents(value) {
+  return Math.round(Number(value || 0) * 100);
+}
+
+function splitName(full) {
+  const parts = String(full || "Cliente Mialys").trim().split(/\s+/);
+  return { firstName: parts[0] || "Cliente", lastName: parts.slice(1).join(" ") || "Mialys" };
+}
+
+function ensureStoreDir() {
+  const dir = path.dirname(STORE_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+}
+
+function readPayments() {
+  try {
+    if (!fs.existsSync(STORE_PATH)) return [];
+    const parsed = JSON.parse(fs.readFileSync(STORE_PATH, "utf8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePayments(list) {
+  ensureStoreDir();
+  fs.writeFileSync(STORE_PATH, JSON.stringify(list, null, 2), "utf8");
+}
+
+function upsertPayment(entry) {
+  const list = readPayments();
+  const idx = list.findIndex((p) => p.orderId === entry.orderId || p.clientTxId === entry.clientTxId);
+  if (idx >= 0) list[idx] = { ...list[idx], ...entry };
+  else list.unshift(entry);
+  writePayments(list);
+  return entry;
+}
+
+function findPayment(clientTxId) {
+  return readPayments().find((p) => p.clientTxId === clientTxId || p.orderId === clientTxId) || null;
+}
+
+function readBody(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
+    return Promise.resolve(req.body);
+  }
+  if (typeof req.body === "string") {
+    try {
+      return Promise.resolve(JSON.parse(req.body || "{}"));
+    } catch {
+      return Promise.resolve({});
+    }
+  }
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (chunk) => {
+      raw += chunk;
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(raw || "{}"));
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+function json(res, status, payload) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(payload));
+}
+
+function redirect(res, location) {
+  res.statusCode = 302;
+  res.setHeader("Location", location);
+  res.end();
+}
+
+async function payphoneFetch(pathname, body) {
+  const cfg = getConfig();
+  const res = await fetch(`${cfg.apiBase}${pathname}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+async function preparePayment(req, payload) {
+  const cfg = getConfig();
+  if (!cfg.configured) {
+    return { ok: false, error: "Falta PAYPHONE_TOKEN o PAYPHONE_STORE_ID en .env" };
+  }
+
+  const orderId = String(payload.orderId || "").slice(0, 50);
+  const amount = toCents(payload.amount);
+  if (!orderId || amount < 1) {
+    return { ok: false, error: "Pedido o monto inválido" };
+  }
+
+  const origin = publicUrl(req);
+  const customer = payload.customer || {};
+  const { firstName, lastName } = splitName(customer.name);
+  const phone = String(customer.phone || "").replace(/\D/g, "");
+  const items = Array.isArray(payload.items) ? payload.items : [];
+
+  const body = {
+    amount,
+    amountWithoutTax: amount,
+    amountWithTax: 0,
+    tax: 0,
+    service: 0,
+    tip: 0,
+    clientTransactionId: orderId,
+    reference: `Pedido ${orderId} Mialys Skin`,
+    storeId: cfg.storeId,
+    currency: "USD",
+    responseUrl: `${origin}/api/payments/callback`,
+    cancellationUrl: `${origin}/?pago=cancel&order=${encodeURIComponent(orderId)}`,
+    timeZone: -5,
+    email: customer.email || null,
+    phoneNumber: phone || null,
+    optionalParameter: customer.name || "",
+    order: {
+      billTo: {
+        address1: customer.address || "Ecuador",
+        country: "EC",
+        locality: customer.city || "Quito",
+        firstName,
+        lastName,
+        phoneNumber: phone ? `+593${phone.replace(/^0/, "")}` : "",
+        email: customer.email || "",
+      },
+      lineItems: items.slice(0, 12).map((item) => {
+        const qty = Number(item.qty || 1);
+        const unit = toCents(item.price);
+        return {
+          productName: String(item.name || "Producto").slice(0, 80),
+          unitPrice: unit,
+          quantity: qty,
+          totalAmount: unit * qty,
+          taxAmount: 0,
+          productSKU: String(item.id || "sku").slice(0, 40),
+          productDescription: String(item.name || "Mialys Skin").slice(0, 80),
+        };
+      }),
+    },
+  };
+
+  const result = await payphoneFetch("/api/button/Prepare", body);
+  if (!result.ok || !result.data?.payWithCard) {
+    const message =
+      result.data?.message ||
+      result.data?.errors?.[0]?.errorDescriptions?.[0] ||
+      "PayPhone no pudo preparar el cobro";
+    return { ok: false, error: message, details: result.data };
+  }
+
+  upsertPayment({
+    orderId,
+    clientTxId: orderId,
+    paymentId: result.data.paymentId,
+    amount,
+    status: "pending",
+    createdAt: new Date().toISOString(),
+  });
+
+  return {
+    ok: true,
+    paymentId: result.data.paymentId,
+    payWithCard: result.data.payWithCard,
+    payWithPayPhone: result.data.payWithPayPhone,
+    orderId,
+  };
+}
+
+async function confirmPayment(id, clientTxId) {
+  const cfg = getConfig();
+  if (!cfg.configured) return { ok: false, approved: false, error: "PayPhone no configurado" };
+
+  const result = await payphoneFetch("/api/button/V2/Confirm", {
+    id: Number(id) || 0,
+    clientTxId: String(clientTxId || ""),
+  });
+
+  const data = result.data || {};
+  const approved = data.transactionStatus === "Approved" || data.statusCode === 3;
+  const orderId = data.clientTransactionId || clientTxId;
+  const paymentMethod = data.cardBrand
+    ? `Tarjeta ${data.cardBrand}${data.lastDigits ? ` • ${data.lastDigits}` : ""}`
+    : "Tarjeta PayPhone";
+
+  upsertPayment({
+    orderId,
+    clientTxId: orderId,
+    status: approved ? "approved" : "canceled",
+    transactionId: data.transactionId,
+    authorizationCode: data.authorizationCode,
+    confirmedAt: new Date().toISOString(),
+    lastDigits: data.lastDigits,
+    cardBrand: data.cardBrand,
+  });
+
+  return {
+    ok: result.ok,
+    approved,
+    orderId,
+    paymentMethod,
+    authorizationCode: data.authorizationCode || "",
+    transactionStatus: data.transactionStatus || "Canceled",
+    error: approved ? "" : data.message || "El pago no fue aprobado",
+  };
+}
+
+async function handlePayments(req, res, url) {
+  const pathName = url.pathname.replace(/\/+$/, "") || "/";
+  const method = req.method;
+
+  if (pathName === "/api/payments/status" && method === "GET") {
+    const cfg = getConfig();
+    json(res, 200, {
+      configured: cfg.configured,
+      provider: "payphone",
+      hasToken: Boolean(cfg.token),
+      hasStoreId: Boolean(cfg.storeId),
+    });
+    return true;
+  }
+
+  if (pathName === "/api/payments/prepare" && method === "POST") {
+    const body = await readBody(req);
+    const result = await preparePayment(req, body);
+    json(res, result.ok ? 200 : 400, result);
+    return true;
+  }
+
+  if (pathName === "/api/payments/confirm" && method === "POST") {
+    const body = await readBody(req);
+    const result = await confirmPayment(body.id, body.clientTxId || body.clientTransactionId);
+    json(res, 200, result);
+    return true;
+  }
+
+  if (pathName === "/api/payments/callback" && method === "GET") {
+    const id = url.searchParams.get("id");
+    const clientTxId = url.searchParams.get("clientTransactionId") || url.searchParams.get("clientTxId");
+    const origin = publicUrl(req);
+    const result = await confirmPayment(id, clientTxId);
+    const orderId = result.orderId || clientTxId || "";
+    if (result.approved) {
+      redirect(res, `${origin}/?pago=ok&order=${encodeURIComponent(orderId)}`);
+    } else {
+      redirect(res, `${origin}/?pago=fail&order=${encodeURIComponent(orderId)}`);
+    }
+    return true;
+  }
+
+  return false;
+}
+
+module.exports = { handlePayments, getConfig };

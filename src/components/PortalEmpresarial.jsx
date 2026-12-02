@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from "react";
-import { getOrders, updateOrder } from "../services/orderService.js";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { getOrders, updateOrder, formatOrderNumber, orderSlaLevel } from "../services/orderService.js";
 import {
   getProducts,
   updateProduct,
@@ -9,6 +9,9 @@ import {
   deleteProduct,
 } from "../services/productService.js";
 import { formatPrice } from "../services/cartService.js";
+import { getVisitStats } from "../services/visitService.js";
+import { sendWhatsAppMessage } from "../services/whatsappService.js";
+import WhatsAppInbox from "./WhatsAppInbox.jsx";
 import { BRAND_FILTERS, COUPONS as DEFAULT_COUPONS } from "../data/products.js";
 import {
   DashboardIcon,
@@ -37,32 +40,29 @@ import {
   CreditCardIcon,
   PhoneIcon,
   TruckIcon,
+  BagIcon,
+  ChevronDownIcon,
+  MenuIcon,
+  FilterIcon,
 } from "./Icons.jsx";
-
-const COURIERS = [
-  "Servientrega",
-  "LaarCourier",
-  "Urbano Express",
-  "Tramaco",
-  "Mensajería Directa",
-];
 
 const ORDER_STATUS_MAP = {
   "Pendiente de pago": { label: "Pendiente de pago", badgeClass: "status-wait" },
   "En preparación": { label: "En preparación", badgeClass: "status-prep" },
   "Enviado": { label: "Enviado en camino", badgeClass: "status-sent" },
-  "Entregado": { label: "Entregado", badgeClass: "status-done" },
+  "Entregado": { label: "Completado", badgeClass: "status-done" },
   "Pagado": { label: "Pagado (Por despachar)", badgeClass: "status-paid" },
   "Cancelado": { label: "Cancelado", badgeClass: "status-cancelled" },
 };
 
-const ORDER_STATUS_OPTIONS = [
-  "Pendiente de pago",
-  "Pagado",
-  "En preparación",
-  "Enviado",
-  "Entregado",
-  "Cancelado",
+const ORDER_FILTERS = [
+  ["todos", "Todos los pedidos"],
+  ["atrasados", "Atrasados"],
+  ["Pendiente de pago", "Pendiente de pago"],
+  ["por-despachar", "Por despachar"],
+  ["Enviado", "En camino"],
+  ["Entregado", "Entregado"],
+  ["Cancelado", "Cancelado"],
 ];
 
 function orderZone(order) {
@@ -72,7 +72,16 @@ function orderZone(order) {
 }
 
 function orderZoneLabel(order) {
-  return orderZone(order) === "quito" ? "Quito" : "Fuera de Quito";
+  return orderZone(order) === "quito" ? "Dentro de Quito" : "Fuera de Quito";
+}
+
+function paymentTypeLabel(order) {
+  const raw = String(order?.payment_method || "").split("(")[0].trim();
+  return raw || "No registrado";
+}
+
+function canCompleteOrder(order) {
+  return order?.status !== "Entregado" && order?.status !== "Cancelado";
 }
 
 function getStatusIcon(status, size = 15) {
@@ -116,9 +125,38 @@ export default function PortalEmpresarial({ onBackToStore }) {
 
   // Navegación Sidebar: "dashboard" | "orders" | "catalog" | "coupons" | "settings"
   const [activeTab, setActiveTab] = useState("dashboard");
+  const [navMin, setNavMin] = useState(() => localStorage.getItem("mialys_nav_min") === "true");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [orderFiltersOpen, setOrderFiltersOpen] = useState(false);
+  const orderFilterWrapRef = useRef(null);
+
+  useEffect(() => {
+    if (!orderFiltersOpen) return undefined;
+    function handleClickOutside(event) {
+      if (!orderFilterWrapRef.current?.contains(event.target)) {
+        setOrderFiltersOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [orderFiltersOpen]);
+
+  function goTab(tab) {
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+  }
+
+  function toggleNavMin() {
+    setNavMin((current) => {
+      const next = !current;
+      localStorage.setItem("mialys_nav_min", String(next));
+      return next;
+    });
+  }
 
   // Notificaciones Toast
   const [toast, setToast] = useState("");
+  const [visitStats, setVisitStats] = useState(() => getVisitStats());
 
   // -------------------------------------------------------------
   // ESTADOS DE PEDIDOS
@@ -236,6 +274,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
     ]);
     setOrders(ordersData || []);
     setProducts(productsData || []);
+    setVisitStats(getVisitStats());
     setLoadingOrders(false);
     setLoadingProducts(false);
   }
@@ -301,7 +340,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
     showToastMsg("Datos de transporte guardados");
   }
 
-  function sendWhatsAppTracking(order) {
+  async function sendWhatsAppTracking(order) {
     const cleanPhone = (order.customer_phone || "").replace(/\D/g, "");
     const targetPhone = cleanPhone.startsWith("0")
       ? `593${cleanPhone.slice(1)}`
@@ -311,18 +350,25 @@ export default function PortalEmpresarial({ onBackToStore }) {
 
     let text = "";
     if (order.status === "Enviado") {
-      text = `Hola ${order.customer_name}, tu pedido #${order.id} ya va en camino con el transportista ${
-        order.carrier || "Servientrega"
-      }. Guía: ${order.tracking_number || "Asignada en proceso"}. ¡Gracias por tu compra en Mialys Skin!`;
+      text = `Hola ${order.customer_name}, tu pedido #${formatOrderNumber(order.id)} ya va en camino. ¡Gracias por tu compra en Mialys Skin!`;
     } else if (order.status === "Entregado") {
-      text = `Hola ${order.customer_name}, tu pedido #${order.id} ha sido entregado exitosamente. ¡Esperamos que disfrutes al máximo tus productos Mialys Skin!`;
+      text = `Hola ${order.customer_name}, tu pedido #${formatOrderNumber(order.id)} ha sido entregado. ¡Esperamos que disfrutes tus productos Mialys Skin!`;
     } else {
-      text = `Hola ${order.customer_name}, tu pedido #${order.id} está siendo preparado con mucho cuidado. Despacho programado para: ${
-        order.shipping_date || "próximamente"
-      }. ¡Gracias por confiar en Mialys Skin!`;
+      text = `Hola ${order.customer_name}, tu pedido #${formatOrderNumber(order.id)} está en revisión. Te avisamos cuando salga. ¡Gracias por confiar en Mialys Skin!`;
     }
 
-    window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(text)}`, "_blank");
+    const apiResult = await sendWhatsAppMessage({
+      to: targetPhone,
+      text,
+      name: order.customer_name,
+      source: `order-${order.id}`,
+    });
+    if (apiResult.ok) {
+      showToastMsg("Mensaje enviado al chat de la tienda");
+      setActiveTab("chat");
+      return;
+    }
+    showToastMsg(apiResult.error || "No se pudo guardar el mensaje");
   }
 
   function exportOrdersToCSV() {
@@ -342,9 +388,6 @@ export default function PortalEmpresarial({ onBackToStore }) {
       "Total USD",
       "Método Pago",
       "Estado",
-      "Transportista",
-      "Número Guía",
-      "Fecha Envío",
       "Notas",
     ];
 
@@ -362,9 +405,6 @@ export default function PortalEmpresarial({ onBackToStore }) {
         `"${o.total || 0}"`,
         `"${(o.payment_method || "").replace(/"/g, '""')}"`,
         `"${o.status || ""}"`,
-        `"${(o.carrier || "").replace(/"/g, '""')}"`,
-        `"${o.tracking_number || ""}"`,
-        `"${o.shipping_date || ""}"`,
         `"${(o.notes || "").replace(/"/g, '""')}"`,
       ].join(",");
     });
@@ -588,34 +628,70 @@ export default function PortalEmpresarial({ onBackToStore }) {
     const now = new Date();
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
+    const isThisMonth = (dateStr) => {
+      if (!dateStr) return false;
+      const d = new Date(dateStr);
+      return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+    };
+    const isPaidStatus = (status) =>
+      status !== "Cancelado" && status !== "Pendiente de pago";
 
-    const monthlyOrders = orders.filter((o) => {
-      if (!o.created_at) return false;
-      const d = new Date(o.created_at);
-      return d.getMonth() === currentMonth && d.getFullYear() === currentYear && o.status !== "Cancelado" && o.status !== "Pendiente de pago";
-    });
-
+    const monthlyOrders = orders.filter((o) => isThisMonth(o.created_at) && isPaidStatus(o.status));
+    const monthlyPurchases = orders.filter((o) => isThisMonth(o.created_at) && o.status !== "Cancelado");
     const monthlyTotal = monthlyOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
+    const monthlyUnits = monthlyPurchases.reduce(
+      (sum, o) => sum + (o.items || []).reduce((n, item) => n + Number(item.qty || 1), 0),
+      0
+    );
+    const avgTicket = monthlyOrders.length > 0 ? monthlyTotal / monthlyOrders.length : 0;
+
     const awaitingPayment = orders.filter((o) => o.status === "Pendiente de pago");
     const pendingOrders = orders.filter((o) => o.status === "En preparación" || o.status === "Pagado");
     const inTransitOrders = orders.filter((o) => o.status === "Enviado");
+    const deliveredMonth = orders.filter((o) => o.status === "Entregado" && isThisMonth(o.created_at));
+    const cancelledMonth = orders.filter((o) => o.status === "Cancelado" && isThisMonth(o.created_at));
+    const sumTotals = (list) => list.reduce((sum, o) => sum + Number(o.total || 0), 0);
+
     const quitoOrders = orders.filter((o) => o.status !== "Cancelado" && orderZone(o) === "quito");
     const outsideOrders = orders.filter((o) => o.status !== "Cancelado" && orderZone(o) === "fuera");
 
-    // Producto más vendido
     const productSales = {};
     orders.forEach((o) => {
-      if (o.status !== "Cancelado" && o.items) {
-        o.items.forEach((item) => {
-          productSales[item.name] = (productSales[item.name] || 0) + Number(item.qty || 1);
-        });
-      }
+      if (o.status === "Cancelado" || !o.items) return;
+      o.items.forEach((item) => {
+        const key = item.name || item.id || "Producto";
+        if (!productSales[key]) productSales[key] = { name: key, qty: 0, revenue: 0 };
+        const qty = Number(item.qty || 1);
+        productSales[key].qty += qty;
+        productSales[key].revenue += qty * Number(item.price || 0);
+      });
     });
+    const topProducts = Object.values(productSales)
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 5);
+    const topProduct = topProducts[0] || { name: "Aún sin ventas", qty: 0, revenue: 0 };
+    const maxTopQty = topProducts[0]?.qty || 1;
 
-    let topProduct = { name: "Aún sin ventas", qty: 0 };
-    Object.entries(productSales).forEach(([name, qty]) => {
-      if (qty > topProduct.qty) topProduct = { name, qty };
+    const last7Orders = (visitStats.last7 || []).map((day) => {
+      const dayDate = new Date(day.date);
+      const count = orders.filter((o) => {
+        if (!o.created_at || o.status === "Cancelado") return false;
+        const d = new Date(o.created_at);
+        return (
+          d.getFullYear() === dayDate.getFullYear() &&
+          d.getMonth() === dayDate.getMonth() &&
+          d.getDate() === dayDate.getDate()
+        );
+      }).length;
+      return { ...day, orders: count };
     });
+    const maxWeek = Math.max(1, ...last7Orders.map((d) => Math.max(d.visits || 0, d.orders || 0)));
+
+    const visitsMonth = visitStats.monthCount || 0;
+    const conversion = visitsMonth > 0 ? (monthlyPurchases.length / visitsMonth) * 100 : 0;
+    const uniqueCustomers = new Set(
+      monthlyPurchases.map((o) => (o.customer_phone || o.customer_name || "").trim()).filter(Boolean)
+    ).size;
 
     const inStockCount = products.filter((p) => (p.stock ?? 10) > 0 && !p.paused).length;
     const lowStockCount = products.filter((p) => (p.stock ?? 10) > 0 && (p.stock ?? 10) <= 3).length;
@@ -624,27 +700,48 @@ export default function PortalEmpresarial({ onBackToStore }) {
     const pausedCount = products.filter((p) => Boolean(p.paused)).length;
 
     return {
+      monthLabel: now.toLocaleDateString("es-EC", { month: "long", year: "numeric" }),
       monthlyTotal,
       monthlyCount: monthlyOrders.length,
+      monthlyPurchases: monthlyPurchases.length,
+      monthlyUnits,
+      avgTicket,
+      uniqueCustomers,
+      visitsMonth,
+      visitsToday: visitStats.todayCount || 0,
+      conversion,
       pendingCount: pendingOrders.length,
+      pendingAmount: sumTotals(pendingOrders),
       awaitingPaymentCount: awaitingPayment.length,
+      awaitingPaymentAmount: sumTotals(awaitingPayment),
       inTransitCount: inTransitOrders.length,
+      inTransitAmount: sumTotals(inTransitOrders),
+      deliveredMonthCount: deliveredMonth.length,
+      cancelledMonthCount: cancelledMonth.length,
       quitoCount: quitoOrders.length,
       outsideCount: outsideOrders.length,
       topProduct,
+      topProducts,
+      maxTopQty,
+      last7Orders,
+      maxWeek,
       totalProducts: products.length,
       inStockCount,
       lowStockCount,
       outOfStockCount,
       featuredCount,
       pausedCount,
+      slaWarnCount: orders.filter((o) => orderSlaLevel(o) === "warn").length,
+      slaDangerCount: orders.filter((o) => orderSlaLevel(o) === "danger").length,
     };
-  }, [orders, products]);
+  }, [orders, products, visitStats]);
 
   // Filtro de pedidos
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
-      if (orderFilter === "por-despachar") {
+      if (orderFilter === "atrasados") {
+        if (orderSlaLevel(o) === "ok") return false;
+      } else if (orderFilter === "por-despachar") {
         if (o.status !== "En preparación" && o.status !== "Pagado") return false;
       } else if (orderFilter !== "todos" && o.status !== orderFilter) return false;
       if (orderSearch.trim()) {
@@ -652,8 +749,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
         const matchesName = (o.customer_name || "").toLowerCase().includes(q);
         const matchesId = (o.id || "").toLowerCase().includes(q);
         const matchesPhone = (o.customer_phone || "").includes(q);
-        const matchesCarrier = (o.carrier || "").toLowerCase().includes(q);
-        return matchesName || matchesId || matchesPhone || matchesCarrier;
+        return matchesName || matchesId || matchesPhone;
       }
       return true;
     });
@@ -844,7 +940,14 @@ export default function PortalEmpresarial({ onBackToStore }) {
     else if (!clean.startsWith("593") && clean.length === 9) clean = "593" + clean;
 
     const text = `Hola ${c.name}, te saludamos cordialmente de Mialys Skin Cosméticos. ¿En qué podemos ayudarte el día de hoy?`;
-    window.open(`https://wa.me/${clean}?text=${encodeURIComponent(text)}`, "_blank");
+    sendWhatsAppMessage({ to: clean, text, name: c.name, source: "contactos" }).then((result) => {
+      if (result.ok) {
+        showToastMsg("Mensaje enviado al chat de la tienda");
+        setActiveTab("chat");
+        return;
+      }
+      showToastMsg(result.error || "No se pudo abrir el chat");
+    });
   }
 
   // -------------------------------------------------------------
@@ -904,26 +1007,39 @@ export default function PortalEmpresarial({ onBackToStore }) {
   // VISTA 2: PORTAL EMPRESARIAL COMPLETO
   // -------------------------------------------------------------
   return (
-    <div className="portal-layout">
-      {/* BARRA LATERAL (SIDEBAR) */}
+    <div className={`portal-layout${navMin ? " is-nav-min" : ""}${mobileNavOpen ? " is-mobile-nav" : ""}`}>
+      {mobileNavOpen && (
+        <button
+          type="button"
+          className="portal-nav-scrim"
+          aria-label="Cerrar menú"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
       <aside className="portal-sidebar">
         <div className="sidebar-brand">
           <div className="sidebar-logo-mark">MS</div>
           <div className="sidebar-brand-text">
             <h2>Mialys Skin</h2>
-            <span>Portal Empresarial</span>
           </div>
-        </div>
-
-        <div className="sidebar-status-pill">
-          <span className="status-dot"></span> Tienda en Vivo (Ecuador)
+          <button
+            type="button"
+            className="sidebar-icon-btn sidebar-toggle"
+            title={navMin ? "Expandir menú" : "Minimizar menú"}
+            aria-label={navMin ? "Expandir menú" : "Minimizar menú"}
+            aria-expanded={!navMin}
+            onClick={toggleNavMin}
+          >
+            <ChevronDownIcon size={16} />
+          </button>
         </div>
 
         <nav className="sidebar-nav">
           <button
             type="button"
             className={activeTab === "dashboard" ? "nav-item is-active" : "nav-item"}
-            onClick={() => setActiveTab("dashboard")}
+            title="Panel General"
+            onClick={() => goTab("dashboard")}
           >
             <span className="nav-icon"><DashboardIcon size={18} /></span>
             <span className="nav-label">Panel General</span>
@@ -932,39 +1048,51 @@ export default function PortalEmpresarial({ onBackToStore }) {
           <button
             type="button"
             className={activeTab === "orders" ? "nav-item is-active" : "nav-item"}
-            onClick={() => setActiveTab("orders")}
+            title="Pedidos y Logística"
+            onClick={() => goTab("orders")}
           >
             <span className="nav-icon"><PackageIcon size={18} /></span>
             <span className="nav-label">Pedidos y Logística</span>
             {metrics.awaitingPaymentCount + metrics.pendingCount > 0 && (
-              <span className="nav-badge">{metrics.awaitingPaymentCount + metrics.pendingCount}</span>
+              <span className="nav-dot">{metrics.awaitingPaymentCount + metrics.pendingCount}</span>
             )}
           </button>
 
           <button
             type="button"
             className={activeTab === "contacts" ? "nav-item is-active" : "nav-item"}
-            onClick={() => setActiveTab("contacts")}
+            title="Contactos"
+            onClick={() => goTab("contacts")}
           >
             <span className="nav-icon"><UsersIcon size={18} /></span>
             <span className="nav-label">Contactos</span>
-            <span className="nav-badge-gray">{contactsList.length}</span>
+          </button>
+
+          <button
+            type="button"
+            className={activeTab === "chat" ? "nav-item is-active" : "nav-item"}
+            title="Chat"
+            onClick={() => goTab("chat")}
+          >
+            <span className="nav-icon"><WhatsAppIcon size={18} /></span>
+            <span className="nav-label">Chat</span>
           </button>
 
           <button
             type="button"
             className={activeTab === "catalog" ? "nav-item is-active" : "nav-item"}
-            onClick={() => setActiveTab("catalog")}
+            title="Inventario y Catálogo"
+            onClick={() => goTab("catalog")}
           >
             <span className="nav-icon"><SparklesIcon size={18} /></span>
             <span className="nav-label">Inventario & Catálogo</span>
-            <span className="nav-badge-gray">{products.length}</span>
           </button>
 
           <button
             type="button"
             className={activeTab === "coupons" ? "nav-item is-active" : "nav-item"}
-            onClick={() => setActiveTab("coupons")}
+            title="Cupones y Promos"
+            onClick={() => goTab("coupons")}
           >
             <span className="nav-icon"><TicketIcon size={18} /></span>
             <span className="nav-label">Cupones y Promos</span>
@@ -973,7 +1101,8 @@ export default function PortalEmpresarial({ onBackToStore }) {
           <button
             type="button"
             className={activeTab === "settings" ? "nav-item is-active" : "nav-item"}
-            onClick={() => setActiveTab("settings")}
+            title="Configuración Tienda"
+            onClick={() => goTab("settings")}
           >
             <span className="nav-icon"><SettingsIcon size={18} /></span>
             <span className="nav-label">Configuración Tienda</span>
@@ -981,20 +1110,27 @@ export default function PortalEmpresarial({ onBackToStore }) {
         </nav>
 
         <div className="sidebar-footer">
-          <button type="button" className="btn-store-return" onClick={onBackToStore}>
-            <StoreIcon size={16} /> Ver Tienda Pública
+          <button
+            type="button"
+            className="sidebar-icon-btn"
+            title="Ver tienda pública"
+            aria-label="Ver tienda pública"
+            onClick={onBackToStore}
+          >
+            <StoreIcon size={18} />
           </button>
-
-          <div className="sidebar-user-card">
-            <div className="user-avatar">AD</div>
-            <div className="user-details">
-              <strong>Admin General</strong>
-              <span>admin@mialys.com</span>
-            </div>
-            <button type="button" className="btn-logout" title="Cerrar sesión" onClick={handleLogout}>
-              <LogoutIcon size={16} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="sidebar-icon-btn"
+            title="Actualizar datos"
+            aria-label="Actualizar datos"
+            onClick={loadData}
+          >
+            <RefreshIcon size={18} />
+          </button>
+          <button type="button" className="sidebar-icon-btn" title="Cerrar sesión" aria-label="Cerrar sesión" onClick={handleLogout}>
+            <LogoutIcon size={16} />
+          </button>
         </div>
       </aside>
 
@@ -1002,6 +1138,14 @@ export default function PortalEmpresarial({ onBackToStore }) {
       <main className="portal-main">
         {/* TOP BAR */}
         <header className="portal-topbar">
+          <button
+            type="button"
+            className="portal-hamburger"
+            aria-label="Abrir menú"
+            onClick={() => setMobileNavOpen(true)}
+          >
+            <MenuIcon size={20} />
+          </button>
           <div className="topbar-breadcrumb">
             <span className="crumb-root">Mialys</span>
             <span className="crumb-sep">/</span>
@@ -1009,19 +1153,11 @@ export default function PortalEmpresarial({ onBackToStore }) {
               {activeTab === "dashboard" && "Panel General y Métricas"}
               {activeTab === "orders" && "Gestión de Pedidos y Envíos"}
               {activeTab === "contacts" && "Directorio de Contactos"}
+              {activeTab === "chat" && "Chat"}
               {activeTab === "catalog" && "Inventario, Catálogo y Portada Principal"}
               {activeTab === "coupons" && "Cupones y Descuentos"}
               {activeTab === "settings" && "Configuración de Tienda y Envíos"}
             </span>
-          </div>
-
-          <div className="topbar-actions">
-            <button type="button" className="topbar-btn-return" onClick={onBackToStore}>
-              ← Regresar a la Tienda
-            </button>
-            <button type="button" className="topbar-btn-refresh" onClick={loadData} title="Recargar datos">
-              <RefreshIcon size={14} /> Actualizar
-            </button>
           </div>
         </header>
 
@@ -1031,76 +1167,206 @@ export default function PortalEmpresarial({ onBackToStore }) {
             <div className="view-header">
               <div>
                 <h2>Resumen Ejecutivo de Negocio</h2>
-                <p>Métricas de ventas, pedidos en tránsito y alertas de inventario en tiempo real.</p>
+                <p>
+                  Estadísticas de {metrics.monthLabel}: ganancias, visitas, compras, pendientes y productos más vendidos.
+                </p>
               </div>
               <div className="view-header-btns">
                 <button type="button" className="btn-action-primary" onClick={handleOpenCreateProduct}>
                   <PlusIcon size={14} /> Nuevo Producto
                 </button>
-                <button type="button" className="btn-action-outline" onClick={exportOrdersToCSV}>
-                  <DownloadIcon size={14} /> Exportar Excel (CSV)
+                <button
+                  type="button"
+                  className="btn-export-icon"
+                  onClick={exportOrdersToCSV}
+                  title="Exportar a Excel (CSV)"
+                  aria-label="Exportar a Excel (CSV)"
+                >
+                  <DownloadIcon size={18} />
                 </button>
               </div>
             </div>
 
-            {/* TARJETAS KPI */}
-            <div className="kpi-grid">
+            <div className="kpi-grid kpi-grid-exec">
               <div className="kpi-card kpi-sales">
                 <div className="kpi-icon-wrap"><MoneyIcon size={22} /></div>
                 <div className="kpi-data">
-                  <span className="kpi-label">Ventas del Mes</span>
+                  <span className="kpi-label">Ganancias del mes</span>
                   <strong className="kpi-value">{formatPrice(metrics.monthlyTotal)}</strong>
-                  <span className="kpi-sub">{metrics.monthlyCount} pedidos ya pagados</span>
+                  <span className="kpi-sub">{metrics.monthlyCount} pedidos cobrados</span>
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="kpi-card kpi-pending"
-                onClick={() => {
-                  setOrderFilter("Pendiente de pago");
-                  setActiveTab("orders");
-                }}
-              >
+              <div className="kpi-card kpi-visits">
+                <div className="kpi-icon-wrap"><EyeIcon size={22} /></div>
+                <div className="kpi-data">
+                  <span className="kpi-label">Visitas a la página</span>
+                  <strong className="kpi-value">{metrics.visitsMonth}</strong>
+                  <span className="kpi-sub">{metrics.visitsToday} visitas hoy</span>
+                </div>
+              </div>
+
+              <div className="kpi-card kpi-purchases">
+                <div className="kpi-icon-wrap"><BagIcon size={22} /></div>
+                <div className="kpi-data">
+                  <span className="kpi-label">Compras del mes</span>
+                  <strong className="kpi-value">{metrics.monthlyPurchases}</strong>
+                  <span className="kpi-sub">{metrics.monthlyUnits} unidades · {metrics.uniqueCustomers} clientes</span>
+                </div>
+              </div>
+
+              <div className="kpi-card kpi-ticket">
                 <div className="kpi-icon-wrap"><CreditCardIcon size={22} /></div>
                 <div className="kpi-data">
-                  <span className="kpi-label">Pendiente de pago</span>
-                  <strong className="kpi-value">{metrics.awaitingPaymentCount}</strong>
-                  <span className="kpi-sub">Tarjeta, aún no se despacha</span>
+                  <span className="kpi-label">Ticket promedio</span>
+                  <strong className="kpi-value">{formatPrice(metrics.avgTicket)}</strong>
+                  <span className="kpi-sub">
+                    Conversión {metrics.conversion.toFixed(1)}% visitas → compras
+                  </span>
                 </div>
-              </button>
+              </div>
+            </div>
 
-              <button
-                type="button"
-                className="kpi-card kpi-pending"
-                onClick={() => {
-                  setOrderFilter("por-despachar");
-                  setActiveTab("orders");
-                }}
-              >
-                <div className="kpi-icon-wrap"><PackageIcon size={22} /></div>
-                <div className="kpi-data">
-                  <span className="kpi-label">Por Despachar</span>
-                  <strong className="kpi-value">{metrics.pendingCount}</strong>
-                  <span className="kpi-sub">Pagados, en preparación</span>
+            <div className="exec-split">
+              <div className="portal-section-card">
+                <div className="section-card-head">
+                  <h3>Pendientes y flujo de pedidos</h3>
+                  <button type="button" className="btn-link" onClick={() => setActiveTab("orders")}>
+                    Abrir logística →
+                  </button>
                 </div>
-              </button>
+                <div className="pipeline-list">
+                  <button
+                    type="button"
+                    className="pipeline-row"
+                    onClick={() => {
+                      setOrderFilter("Pendiente de pago");
+                      setActiveTab("orders");
+                    }}
+                  >
+                    <span className="pipeline-dot is-wait" />
+                    <span className="pipeline-copy">
+                      <strong>Pendiente de pago</strong>
+                      <small>Tarjeta registrada, aún no se cobra ni despacha</small>
+                    </span>
+                    <span className="pipeline-stat">
+                      <b>{metrics.awaitingPaymentCount}</b>
+                      <em>{formatPrice(metrics.awaitingPaymentAmount)}</em>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pipeline-row"
+                    onClick={() => {
+                      setOrderFilter("por-despachar");
+                      setActiveTab("orders");
+                    }}
+                  >
+                    <span className="pipeline-dot is-prep" />
+                    <span className="pipeline-copy">
+                      <strong>Por despachar</strong>
+                      <small>Pagados, en preparación o listos para guía</small>
+                    </span>
+                    <span className="pipeline-stat">
+                      <b>{metrics.pendingCount}</b>
+                      <em>{formatPrice(metrics.pendingAmount)}</em>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pipeline-row"
+                    onClick={() => {
+                      setOrderFilter("Enviado");
+                      setActiveTab("orders");
+                    }}
+                  >
+                    <span className="pipeline-dot is-sent" />
+                    <span className="pipeline-copy">
+                      <strong>En camino</strong>
+                      <small>Con guía activa de courier</small>
+                    </span>
+                    <span className="pipeline-stat">
+                      <b>{metrics.inTransitCount}</b>
+                      <em>{formatPrice(metrics.inTransitAmount)}</em>
+                    </span>
+                  </button>
+                  <div className="pipeline-row is-static">
+                    <span className="pipeline-dot is-done" />
+                    <span className="pipeline-copy">
+                      <strong>Entregados este mes</strong>
+                      <small>Pedidos cerrados en {metrics.monthLabel}</small>
+                    </span>
+                    <span className="pipeline-stat">
+                      <b>{metrics.deliveredMonthCount}</b>
+                      <em>{metrics.cancelledMonthCount} cancelados</em>
+                    </span>
+                  </div>
+                </div>
+              </div>
 
-              <button
-                type="button"
-                className="kpi-card kpi-transit"
-                onClick={() => {
-                  setOrderFilter("Enviado");
-                  setActiveTab("orders");
-                }}
-              >
-                <div className="kpi-icon-wrap"><TruckIcon size={22} /></div>
-                <div className="kpi-data">
-                  <span className="kpi-label">En Camino</span>
-                  <strong className="kpi-value">{metrics.inTransitCount}</strong>
-                  <span className="kpi-sub">Con guía activa</span>
+              <div className="portal-section-card">
+                <div className="section-card-head">
+                  <h3>Productos más vendidos</h3>
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => setActiveTab("catalog")}
+                  >
+                    Ver catálogo →
+                  </button>
                 </div>
-              </button>
+                {metrics.topProducts.length === 0 ? (
+                  <p className="empty-exec">Aún no hay compras para ranking de productos.</p>
+                ) : (
+                  <ol className="bestseller-list">
+                    {metrics.topProducts.map((item, index) => (
+                      <li key={item.name}>
+                        <span className="bestseller-rank">{index + 1}</span>
+                        <div className="bestseller-meta">
+                          <strong>{item.name}</strong>
+                          <div className="bestseller-bar">
+                            <span style={{ width: `${Math.max(8, (item.qty / metrics.maxTopQty) * 100)}%` }} />
+                          </div>
+                        </div>
+                        <div className="bestseller-qty">
+                          <b>{item.qty} u.</b>
+                          <small>{formatPrice(item.revenue)}</small>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </div>
+
+            <div className="portal-section-card">
+              <div className="section-card-head">
+                <h3>Actividad de los últimos 7 días</h3>
+                <span className="week-legend">
+                  <i className="leg-visits" /> Visitas
+                  <i className="leg-orders" /> Compras
+                </span>
+              </div>
+              <div className="week-chart" role="img" aria-label="Visitas y compras de los últimos 7 días">
+                {metrics.last7Orders.map((day) => (
+                  <div className="week-col" key={day.date}>
+                    <div className="week-bars">
+                      <span
+                        className="week-bar visits"
+                        style={{ height: `${Math.max(6, (day.visits / metrics.maxWeek) * 100)}%` }}
+                        title={`${day.visits} visitas`}
+                      />
+                      <span
+                        className="week-bar orders"
+                        style={{ height: `${Math.max(6, (day.orders / metrics.maxWeek) * 100)}%` }}
+                        title={`${day.orders} compras`}
+                      />
+                    </div>
+                    <strong>{day.label}</strong>
+                    <small>{day.day}</small>
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="shipping-control">
@@ -1152,17 +1418,17 @@ export default function PortalEmpresarial({ onBackToStore }) {
                       <th style={{ width: "70px", textAlign: "center" }}>Cant.</th>
                       <th style={{ width: "80px" }}>Total</th>
                       <th style={{ width: "160px" }}>Estado</th>
-                      <th style={{ width: "160px" }}>Guía Courier</th>
                       <th style={{ width: "85px", textAlign: "center" }}>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     {orders.slice(0, 5).map((o) => {
                       const cfg = ORDER_STATUS_MAP[o.status] || ORDER_STATUS_MAP["En preparación"];
+                      const sla = orderSlaLevel(o);
                       return (
-                        <tr key={o.id}>
+                        <tr key={o.id} className={sla === "danger" ? "is-sla-danger" : sla === "warn" ? "is-sla-warn" : undefined}>
                           <td>
-                            <strong>#{o.id}</strong>
+                            <strong>#{formatOrderNumber(o.id)}</strong>
                             <span className="table-sub">{o.payment_method?.split("(")[0]}</span>
                           </td>
                           <td>{o.created_at ? new Date(o.created_at).toLocaleDateString("es-EC") : "Hoy"}</td>
@@ -1182,22 +1448,13 @@ export default function PortalEmpresarial({ onBackToStore }) {
                               {getStatusIcon(o.status)} {cfg.label}
                             </span>
                           </td>
-                          <td>
-                            {o.carrier ? (
-                              <span>
-                                {o.carrier}: <code>{o.tracking_number || "Asignada"}</code>
-                              </span>
-                            ) : (
-                              <span className="text-muted">Sin asignar</span>
-                            )}
-                          </td>
                           <td style={{ textAlign: "center" }}>
                             <div className="actions-icons-clean">
                               <button
                                 type="button"
                                 className="btn-icon-wa"
-                                title="Notificar por WhatsApp al cliente"
-                                aria-label="Notificar por WhatsApp"
+                  title="Enviar mensaje al chat"
+                  aria-label="Enviar mensaje al chat"
                                 onClick={() => sendWhatsAppTracking(o)}
                               >
                                 <WhatsAppIcon size={17} />
@@ -1232,22 +1489,28 @@ export default function PortalEmpresarial({ onBackToStore }) {
             <div className="view-header">
               <div>
                 <h2>Gestión de Pedidos y Envíos</h2>
-                <p>Controla el flujo de despacho, asigna números de guía y notifica al cliente con 1 clic.</p>
+                <p>Pedidos numerados como factura. El estado se marca solo; avisamos si llevan 2 o 3 días sin avance.</p>
               </div>
               <div className="view-header-btns">
-                <button type="button" className="btn-action-primary" onClick={exportOrdersToCSV}>
-                  <DownloadIcon size={14} /> Exportar a Excel (CSV)
+                <button
+                  type="button"
+                  className="btn-export-icon"
+                  onClick={exportOrdersToCSV}
+                  title="Exportar a Excel (CSV)"
+                  aria-label="Exportar a Excel (CSV)"
+                >
+                  <DownloadIcon size={18} />
                 </button>
               </div>
             </div>
 
             {/* BARRA DE FILTROS Y BÚSQUEDA */}
             <div className="filter-bar">
-              <div className="search-input-wrap">
+              <div className="search-input-wrap has-filter" ref={orderFilterWrapRef}>
                 <span className="search-icon"><SearchIcon size={15} /></span>
                 <input
                   type="text"
-                  placeholder="Buscar por cliente, # orden, teléfono o transportista..."
+                  placeholder="Buscar por cliente, # pedido o teléfono..."
                   value={orderSearch}
                   onChange={(e) => setOrderSearch(e.target.value)}
                 />
@@ -1256,43 +1519,66 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     <CloseIcon size={12} />
                   </button>
                 )}
-              </div>
-
-              <div className="status-filter-pills">
-                {[
-                  ["todos", "Todos los pedidos"],
-                  ["Pendiente de pago", "Pendiente de pago"],
-                  ["por-despachar", "Por despachar"],
-                  ["Enviado", "En camino"],
-                  ["Entregado", "Entregado"],
-                  ["Cancelado", "Cancelado"],
-                ].map(([st, label]) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className={orderFilter === st ? "pill-btn is-active" : "pill-btn"}
-                    onClick={() => setOrderFilter(st)}
-                  >
-                    {label}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  className={orderFiltersOpen || orderFilter !== "todos" ? "search-filter-btn is-on" : "search-filter-btn"}
+                  aria-label="Filtrar pedidos"
+                  aria-expanded={orderFiltersOpen}
+                  title={ORDER_FILTERS.find(([id]) => id === orderFilter)?.[1] || "Filtrar"}
+                  onClick={() => setOrderFiltersOpen((open) => !open)}
+                >
+                  <FilterIcon size={16} />
+                </button>
+                {orderFiltersOpen && (
+                  <div className="search-filter-menu" role="listbox" aria-label="Estado del pedido">
+                    {ORDER_FILTERS.map(([st, label]) => (
+                      <button
+                        key={st}
+                        type="button"
+                        role="option"
+                        aria-selected={orderFilter === st}
+                        className={orderFilter === st ? "is-active" : undefined}
+                        onClick={() => {
+                          setOrderFilter(st);
+                          setOrderFiltersOpen(false);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* TABLA PRINCIPAL DE PEDIDOS LIMPIA (SIN CONTENEDORES PESADOS) */}
+            {(metrics.slaDangerCount > 0 || metrics.slaWarnCount > 0) && (
+              <div className="sla-alerts">
+                {metrics.slaDangerCount > 0 && (
+                  <p className="sla-banner is-danger">
+                    <AlertTriangleIcon size={16} /> {metrics.slaDangerCount} pedido(s) llevan más de 3 días sin revisión, avance o entrega.
+                  </p>
+                )}
+                {metrics.slaWarnCount > 0 && (
+                  <p className="sla-banner is-warn">
+                    {metrics.slaWarnCount} pedido(s) llevan 2 días sin avance. Revisa hoy para no llegar a 3.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="portal-section-card">
               <div className="portal-table-wrap">
                 <table className="portal-table table-compact">
                   <thead>
                     <tr>
-                      <th style={{ width: "85px" }}># Orden</th>
+                      <th style={{ width: "90px" }}># Pedido</th>
                       <th style={{ width: "85px" }}>Fecha</th>
                       <th>Cliente & Contacto</th>
                       <th>Dirección</th>
+                      <th style={{ width: "120px" }}>Tipo de pago</th>
                       <th style={{ width: "70px", textAlign: "center" }}>Cant.</th>
                       <th style={{ width: "85px" }}>Total</th>
-                      <th style={{ width: "165px" }}>Estado</th>
-                      <th style={{ width: "165px" }}>Transportista / Guía</th>
+                      <th style={{ width: "128px" }}>Estado</th>
                       <th style={{ width: "85px", textAlign: "center" }}>Acciones</th>
                     </tr>
                   </thead>
@@ -1305,24 +1591,38 @@ export default function PortalEmpresarial({ onBackToStore }) {
                       </tr>
                     ) : (
                       filteredOrders.map((o) => {
+                        const sla = orderSlaLevel(o);
+                        const cfg = ORDER_STATUS_MAP[o.status] || ORDER_STATUS_MAP["En preparación"];
                         return (
-                          <tr key={o.id}>
+                          <tr key={o.id} className={sla === "danger" ? "is-sla-danger" : sla === "warn" ? "is-sla-warn" : undefined}>
                             <td>
-                              <strong>#{o.id}</strong>
-                              <span className="table-sub">{o.payment_method?.split("(")[0]}</span>
+                              <strong>#{formatOrderNumber(o.id)}</strong>
+                              {sla === "danger" && <span className="sla-tag is-danger">+3 días</span>}
+                              {sla === "warn" && <span className="sla-tag is-warn">+2 días</span>}
                             </td>
                             <td>{o.created_at ? new Date(o.created_at).toLocaleDateString("es-EC") : "Reciente"}</td>
                             <td>
                               <strong>{o.customer_name}</strong>
-                              <span className="table-sub"><PhoneIcon size={12} /> {o.customer_phone}</span>
+                              <span className="table-sub table-phone">
+                                <PhoneIcon size={12} />
+                                {o.customer_phone}
+                              </span>
                             </td>
                             <td>
                               <span className="address-snippet" title={o.customer_address}>
                                 {o.customer_address || "Sin dirección"}
                               </span>
-                              <span className="table-sub">
+                              <span className={orderZone(o) === "quito" ? "zone-mark is-quito" : "zone-mark is-fuera"}>
                                 {orderZoneLabel(o)}
-                                {Number(o.shipping) > 0 ? ` · envío ${formatPrice(o.shipping)}` : ""}
+                              </span>
+                              {Number(o.shipping) > 0 ? (
+                                <span className="table-sub">envío {formatPrice(o.shipping)}</span>
+                              ) : null}
+                            </td>
+                            <td>
+                              <span className="payment-type-cell">
+                                <CreditCardIcon size={13} />
+                                {paymentTypeLabel(o)}
                               </span>
                             </td>
                             <td style={{ textAlign: "center" }}>
@@ -1331,42 +1631,25 @@ export default function PortalEmpresarial({ onBackToStore }) {
                             <td>
                               <strong className="text-price">{formatPrice(o.total)}</strong>
                             </td>
-                            <td>
-                              <select
-                                className="clean-status-select"
-                                value={o.status || "En preparación"}
-                                onChange={(e) => handleUpdateOrderStatus(o.id, e.target.value)}
-                              >
-                                {ORDER_STATUS_OPTIONS.map((status) => (
-                                  <option key={status} value={status}>
-                                    {status === "Enviado" ? "Enviado (En camino)" : status}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td>
-                              <div className="carrier-clean-cell">
-                                <span className="carrier-clean-name">{o.carrier || "Sin asignar"}</span>
-                                <input
-                                  type="text"
-                                  className="tracking-clean-input"
-                                  placeholder="Guía..."
-                                  defaultValue={o.tracking_number || ""}
-                                  onBlur={(e) => {
-                                    if (e.target.value !== o.tracking_number) {
-                                      handleSaveShippingData(o.id, { tracking_number: e.target.value });
-                                    }
-                                  }}
-                                />
-                              </div>
+                            <td className="td-status">
+                              <span className={`status-badge ${cfg.badgeClass}`}>{cfg.label}</span>
+                              {canCompleteOrder(o) && (
+                                <button
+                                  type="button"
+                                  className="btn-complete-order"
+                                  onClick={() => handleUpdateOrderStatus(o.id, "Entregado")}
+                                >
+                                  Completar
+                                </button>
+                              )}
                             </td>
                             <td style={{ textAlign: "center" }}>
                               <div className="actions-icons-clean">
                                 <button
                                   type="button"
                                   className="btn-icon-wa"
-                                  title="Notificar por WhatsApp al cliente"
-                                  aria-label="Notificar por WhatsApp"
+                  title="Enviar mensaje al chat"
+                  aria-label="Enviar mensaje al chat"
                                   onClick={() => sendWhatsAppTracking(o)}
                                 >
                                   <WhatsAppIcon size={17} />
@@ -1412,8 +1695,14 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 >
                   <PlusIcon size={14} /> Nuevo Contacto
                 </button>
-                <button type="button" className="btn-action-outline" onClick={exportContactsToCSV}>
-                  <DownloadIcon size={14} /> Exportar Contactos (CSV)
+                <button
+                  type="button"
+                  className="btn-export-icon"
+                  onClick={exportContactsToCSV}
+                  title="Exportar contactos a Excel (CSV)"
+                  aria-label="Exportar contactos a Excel (CSV)"
+                >
+                  <DownloadIcon size={18} />
                 </button>
               </div>
             </div>
@@ -1497,8 +1786,8 @@ export default function PortalEmpresarial({ onBackToStore }) {
                                 <button
                                   type="button"
                                   className="btn-icon-wa"
-                                  title="Iniciar chat de WhatsApp"
-                                  aria-label="Abrir WhatsApp"
+                                  title="Abrir chat"
+                                  aria-label="Abrir chat"
                                   onClick={() => openWhatsAppContact(c)}
                                 >
                                   <WhatsAppIcon size={17} />
@@ -1525,6 +1814,8 @@ export default function PortalEmpresarial({ onBackToStore }) {
             </div>
           </div>
         )}
+
+        {activeTab === "chat" && <WhatsAppInbox />}
 
         {/* PESTAÑA 3: GESTIÓN DE CATÁLOGO & INVENTARIO */}
         {activeTab === "catalog" && (
@@ -1903,7 +2194,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     placeholder="0998444418"
                     required
                   />
-                  <small>Usado para coordinar pedidos y generar enlaces automáticos de seguimiento.</small>
+                  <small>Número de contacto de la tienda. Los avisos de pedidos se envían al chat interno del portal.</small>
                 </div>
 
                 <div className="form-row-2">
@@ -1986,8 +2277,24 @@ export default function PortalEmpresarial({ onBackToStore }) {
           <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-header">
               <div>
-                <span className="drawer-tag">Detalle de la Orden</span>
-                <h3>#{selectedOrder.id}</h3>
+                <span className="drawer-tag">Detalle de la orden</span>
+                <h3>Pedido #{formatOrderNumber(selectedOrder.id)}</h3>
+                <div className="drawer-header-status">
+                  <span className={`status-badge ${
+                    (ORDER_STATUS_MAP[selectedOrder.status] || ORDER_STATUS_MAP["En preparación"]).badgeClass
+                  }`}>
+                    {(ORDER_STATUS_MAP[selectedOrder.status] || ORDER_STATUS_MAP["En preparación"]).label}
+                  </span>
+                  {canCompleteOrder(selectedOrder) && (
+                    <button
+                      type="button"
+                      className="btn-complete-order"
+                      onClick={() => handleUpdateOrderStatus(selectedOrder.id, "Entregado")}
+                    >
+                      Completar
+                    </button>
+                  )}
+                </div>
               </div>
               <button
                 type="button"
@@ -2000,33 +2307,6 @@ export default function PortalEmpresarial({ onBackToStore }) {
             </div>
 
             <div className="drawer-body">
-              {/* ESTADO */}
-              <div className="drawer-box">
-                <label className="drawer-label">Estado de la Orden</label>
-                <div className="drawer-status-row">
-                  <select
-                    className={`status-select-lg ${
-                      (ORDER_STATUS_MAP[selectedOrder.status] || ORDER_STATUS_MAP["En preparación"]).badgeClass
-                    }`}
-                    value={selectedOrder.status || "En preparación"}
-                    onChange={(e) => handleUpdateOrderStatus(selectedOrder.id, e.target.value)}
-                  >
-                    {ORDER_STATUS_OPTIONS.map((status) => (
-                      <option key={status} value={status}>
-                        {status === "Enviado" ? "Enviado (En camino)" : status}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    type="button"
-                    className="btn-whatsapp-action"
-                    onClick={() => sendWhatsAppTracking(selectedOrder)}
-                  >
-                    <WhatsAppIcon size={16} /> Notificar por WhatsApp
-                  </button>
-                </div>
-              </div>
 
               {/* DATOS DEL CLIENTE */}
               <div className="drawer-box">
@@ -2045,8 +2325,8 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     <span>{selectedOrder.customer_email || "No registrado"}</span>
                   </div>
                   <div>
-                    <span className="data-lbl">Pago:</span>
-                    <span>{selectedOrder.payment_method}</span>
+                    <span className="data-lbl">Tipo de pago:</span>
+                    <span>{paymentTypeLabel(selectedOrder)}</span>
                   </div>
                 </div>
                 <div className="data-address">
@@ -2055,11 +2335,11 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 </div>
                 <div className="data-address">
                   <span className="data-lbl">Zona de envío:</span>
-                  <strong>
+                  <span className={orderZone(selectedOrder) === "quito" ? "zone-mark is-quito" : "zone-mark is-fuera"}>
                     {orderZoneLabel(selectedOrder)}
-                    {orderZone(selectedOrder) === "fuera" ? " · incluye recargo" : ""}
-                    {Number(selectedOrder.shipping) > 0 ? ` · ${formatPrice(selectedOrder.shipping)}` : ""}
-                  </strong>
+                  </span>
+                  {orderZone(selectedOrder) === "fuera" ? " · incluye recargo" : ""}
+                  {Number(selectedOrder.shipping) > 0 ? ` · ${formatPrice(selectedOrder.shipping)}` : ""}
                 </div>
               </div>
 
@@ -2088,42 +2368,11 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 </div>
               </div>
 
-              {/* LOGÍSTICA Y TRANSPORTE */}
-              <div className="drawer-box">
-                <h4 className="drawer-box-title"><TruckIcon size={16} /> Despacho y Transportista</h4>
-                <div className="form-group mb-3">
-                  <label>Empresa de Mensajería</label>
-                  <select
-                    value={selectedOrder.carrier || "Servientrega"}
-                    onChange={(e) => handleSaveShippingData(selectedOrder.id, { carrier: e.target.value })}
-                  >
-                    {COURIERS.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+              {orderSlaLevel(selectedOrder) !== "ok" && (
+                <div className={`sla-banner ${orderSlaLevel(selectedOrder) === "danger" ? "is-danger" : "is-warn"}`}>
+                  Este pedido lleva {orderSlaLevel(selectedOrder) === "danger" ? "más de 3 días" : "2 días"} sin avance.
                 </div>
-
-                <div className="form-group mb-3">
-                  <label>Número de Guía de Rastreo</label>
-                  <input
-                    type="text"
-                    defaultValue={selectedOrder.tracking_number || ""}
-                    placeholder="Ej. SERV-992104"
-                    onBlur={(e) => handleSaveShippingData(selectedOrder.id, { tracking_number: e.target.value })}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>Fecha Estimada de Entrega</label>
-                  <input
-                    type="date"
-                    defaultValue={selectedOrder.shipping_date || ""}
-                    onChange={(e) => handleSaveShippingData(selectedOrder.id, { shipping_date: e.target.value })}
-                  />
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="drawer-footer">
@@ -2132,7 +2381,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 className="btn-action-primary w-full"
                 onClick={() => sendWhatsAppTracking(selectedOrder)}
               >
-                <WhatsAppIcon size={16} /> Abrir WhatsApp y Enviar Guía al Cliente
+                <WhatsAppIcon size={16} /> Avisar al cliente por chat
               </button>
             </div>
           </div>
