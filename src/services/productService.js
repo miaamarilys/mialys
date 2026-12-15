@@ -101,6 +101,44 @@ export async function getProducts(includePaused = false) {
 /**
  * Guarda o actualiza un producto en Supabase PostgreSQL
  */
+export async function applySaleStock(items) {
+  const qtyById = {};
+  for (const item of items || []) {
+    if (!item?.id) continue;
+    qtyById[item.id] = (qtyById[item.id] || 0) + Number(item.qty || 0);
+  }
+  if (!Object.keys(qtyById).length) return getProducts(true);
+
+  const all = await getProducts(true);
+  const updatedList = all.map((product) => {
+    const used = qtyById[product.id];
+    if (!used) return product;
+    return { ...product, stock: Math.max(0, Number(product.stock ?? 0) - used) };
+  });
+  saveLocalCustomCatalog(updatedList);
+
+  await Promise.all(
+    Object.keys(qtyById).map(async (id) => {
+      const product = updatedList.find((item) => item.id === id);
+      if (!product) return;
+      try {
+        await fetch(`/api/products/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stock: product.stock }),
+        });
+      } catch {}
+      if (isSupabaseConfigured && supabase) {
+        try {
+          await supabase.from("products").update({ stock: product.stock }).eq("id", id);
+        } catch {}
+      }
+    })
+  );
+
+  return updatedList;
+}
+
 export async function updateProduct(id, updates) {
   const all = await getProducts(true);
   const updatedList = all.map((p) => (p.id === id ? { ...p, ...updates } : p));

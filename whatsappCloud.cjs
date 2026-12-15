@@ -69,7 +69,7 @@ function writeConversations(list) {
   fs.writeFileSync(STORE_PATH, JSON.stringify(list, null, 2), "utf8");
 }
 
-function upsertMessage({ phone, name, text, direction, source }) {
+function upsertMessage({ phone, name, text, direction, source, avatar }) {
   const id = toE164(phone);
   if (!id || !text) return null;
   const list = readConversations();
@@ -80,7 +80,10 @@ function upsertMessage({ phone, name, text, direction, source }) {
     list.unshift(convo);
   }
   if (name) convo.name = name;
+  if (avatar) convo.avatar = avatar;
   convo.updatedAt = now;
+  if (direction === "in") convo.unread = Number(convo.unread || 0) + 1;
+  if (direction === "out") convo.unread = 0;
   convo.messages.push({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     direction,
@@ -204,6 +207,7 @@ async function handleWhatsApp(req, res, url) {
       text: body.text,
       direction: "out",
       source: body.source || "portal",
+      avatar: body.avatar,
     });
     json(res, 200, { ok: true, local: true, conversation: convo });
     return true;
@@ -217,8 +221,28 @@ async function handleWhatsApp(req, res, url) {
       text: body.text,
       direction: "in",
       source: body.source || "tienda",
+      avatar: body.avatar,
     });
+    if (!convo) {
+      json(res, 400, { ok: false, error: "Falta el teléfono o el mensaje" });
+      return true;
+    }
     json(res, 200, { ok: true, local: true, conversation: convo });
+    return true;
+  }
+
+  if (pathName === "/api/whatsapp/read" && method === "POST") {
+    const body = await readBody(req);
+    const id = toE164(body.phone);
+    const list = readConversations();
+    const convo = list.find((c) => c.phone === id);
+    if (convo) {
+      const inbound = [...(convo.messages || [])].reverse().find((msg) => msg.direction === "in");
+      convo.unread = 0;
+      convo.lastReadAt = inbound?.at || new Date().toISOString();
+      writeConversations(list);
+    }
+    json(res, 200, { ok: true, conversation: convo || null });
     return true;
   }
 

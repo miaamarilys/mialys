@@ -1,5 +1,55 @@
 const CUSTOMER_KEY = "mialys_customer";
 const CUSTOMER_EVENT = "mialys-customer";
+const STAFF_STORE_KEY = "mialys_staff_store";
+
+export function choseStaffStore() {
+  try {
+    return sessionStorage.getItem(STAFF_STORE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markStaffStore() {
+  try {
+    sessionStorage.setItem(STAFF_STORE_KEY, "1");
+  } catch {}
+}
+
+export function clearStaffStore() {
+  try {
+    sessionStorage.removeItem(STAFF_STORE_KEY);
+  } catch {}
+}
+
+export function isSuperAdmin(user) {
+  return user?.role === "super_admin";
+}
+
+export function isStaffUser(user) {
+  return user?.role === "admin" || user?.role === "super_admin";
+}
+
+export function staffRoleLabel(user) {
+  if (user?.role === "super_admin") return "super administradora";
+  if (user?.role === "admin") return "administradora";
+  return "cliente";
+}
+
+export function grantAdminSession() {
+  localStorage.setItem("mialys_auth", "true");
+  document.body.classList.add("is-admin");
+  clearStaffStore();
+}
+
+export function clearAdminSession() {
+  localStorage.removeItem("mialys_auth");
+  document.body.classList.remove("is-admin");
+}
+
+export function isPortalSession() {
+  return localStorage.getItem("mialys_auth") === "true" && isStaffUser(getCustomer());
+}
 
 export function getCustomer() {
   try {
@@ -17,6 +67,8 @@ export function setCustomer(user) {
 
 export function logoutCustomer() {
   setCustomer(null);
+  clearAdminSession();
+  clearStaffStore();
 }
 
 export function subscribeCustomer(onChange) {
@@ -63,6 +115,22 @@ export async function getGoogleClientId() {
   }
 }
 
+export async function linkGooglePhone({ email, phone, password }) {
+  const res = await fetch("/api/auth/link-phone", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, phone, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo guardar el teléfono" };
+  setCustomer(data.user);
+  return { ok: true, user: data.user };
+}
+
+export function needsPhoneSetup(user) {
+  return Boolean(user?.email && !user?.phone);
+}
+
 export async function loginCustomer({ login, password }) {
   const res = await fetch("/api/auth/login", {
     method: "POST",
@@ -73,4 +141,41 @@ export async function loginCustomer({ login, password }) {
   if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo iniciar sesión" };
   setCustomer(data.user);
   return { ok: true, user: data.user };
+}
+
+export function getPortalOperator() {
+  return getCustomer();
+}
+
+function actorQuery(actorEmail) {
+  return encodeURIComponent(String(actorEmail || ""));
+}
+
+export async function listAccounts(actorEmail) {
+  const res = await fetch(`/api/auth/accounts?actorEmail=${actorQuery(actorEmail)}`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) return [];
+  return Array.isArray(data.users) ? data.users : [];
+}
+
+export async function saveAccount({ actorEmail, userId, name, email, phone, role }) {
+  const res = await fetch("/api/auth/accounts", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actorEmail, userId, name, email, phone, role }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo guardar la cuenta" };
+  return { ok: true, user: data.user };
+}
+
+export async function deleteAccount({ actorEmail, userId }) {
+  const res = await fetch("/api/auth/accounts", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ actorEmail, userId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo eliminar la cuenta" };
+  return { ok: true };
 }

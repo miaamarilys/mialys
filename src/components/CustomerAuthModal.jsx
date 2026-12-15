@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { loginCustomer, logoutCustomer, registerCustomer } from "../services/customerAuth.js";
+import { isStaffUser, loginCustomer, logoutCustomer, needsPhoneSetup, registerCustomer } from "../services/customerAuth.js";
 import { CloseIcon } from "./Icons.jsx";
+import GoogleSignIn from "./GoogleSignIn.jsx";
+import CompleteGooglePhone from "./CompleteGooglePhone.jsx";
 
-export default function CustomerAuthModal({ open, customer, onClose }) {
+export default function CustomerAuthModal({ open, customer, onClose, onOpenPortal }) {
   const [mode, setMode] = useState("login");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -52,7 +54,22 @@ export default function CustomerAuthModal({ open, customer, onClose }) {
           <>
             <h2>Tu cuenta</h2>
             <p>Sesión iniciada como <strong>{customer.name}</strong>.</p>
-            <p className="customer-auth-meta">{customer.phone}</p>
+            <p className="customer-auth-meta">{customer.email || customer.phone}</p>
+            {needsPhoneSetup(customer) && (
+              <CompleteGooglePhone user={customer} onDone={() => setError("")} onError={setError} />
+            )}
+            {isStaffUser(customer) && (
+              <button
+                type="button"
+                className="btn-action-primary"
+                onClick={() => {
+                  onClose();
+                  onOpenPortal?.();
+                }}
+              >
+                Abrir portal empresarial
+              </button>
+            )}
             <button
               type="button"
               className="btn-action-outline"
@@ -78,6 +95,13 @@ export default function CustomerAuthModal({ open, customer, onClose }) {
                 Registrarme
               </button>
             </div>
+            <GoogleSignIn
+              onSuccess={(user) => {
+                if (!needsPhoneSetup(user)) onClose();
+              }}
+              onError={setError}
+            />
+            <div className="auth-divider"><span>o con teléfono</span></div>
             <form onSubmit={handleSubmit}>
               {mode === "register" ? (
                 <>

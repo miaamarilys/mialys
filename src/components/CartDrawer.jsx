@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { formatPrice, WHATSAPP_DISPLAY, whatsappLink, buildOrderMessage } from "../services/cartService.js";
-import { calculateCartSummary, COUPONS } from "../data/products.js";
+import { calculateCartSummary } from "../data/products.js";
+import { getCouponByCode } from "../services/couponService.js";
 import {
   TrashIcon,
   SparklesIcon,
@@ -11,7 +12,7 @@ import {
   WhatsAppIcon,
 } from "./Icons.jsx";
 
-export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay, onOpenCatalog }) {
+export default function CartDrawer({ open, items, customer, onClose, onQty, onOpenCheckout, onNeedAuth, onOpenCatalog }) {
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState("");
   const [couponFeedback, setCouponFeedback] = useState({ type: "", text: "" });
@@ -40,12 +41,11 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay,
     const code = couponInput.trim().toUpperCase();
     if (!code) return;
 
-    if (!COUPONS[code]) {
-      setCouponFeedback({ type: "error", text: "Cupón no válido o no reconocido." });
+    const coupon = getCouponByCode(code);
+    if (!coupon) {
+      setCouponFeedback({ type: "error", text: "Cupón no válido, desactivado o no reconocido." });
       return;
     }
-
-    const coupon = COUPONS[code];
     if (summary.subtotal < coupon.minSubtotal) {
       setCouponFeedback({
         type: "error",
@@ -91,20 +91,45 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay,
           </div>
         ) : (
           <>
-            {/* Barra de progreso de envío gratis */}
-            <div className="free-shipping-card">
-              <div className="free-shipping-info">
-                {summary.isFreeShipping ? (
-                  <span className="free-shipping-msg is-success">
-                    <SparklesIcon size={16} /> ¡Felicidades! Tienes <strong>ENVÍO GRATIS</strong> a todo el país
-                  </span>
-                ) : (
-                  <span className="free-shipping-msg">
-                    <TruckIcon size={16} /> Agrega <strong>{formatPrice(summary.neededForFreeShipping)}</strong> más para obtener <strong>ENVÍO GRATIS</strong>
-                  </span>
-                )}
+            <div className={`shipping-card${summary.isFreeShipping ? " is-free" : ""}`}>
+              <div className="form-group cart-zone">
+                <label htmlFor="cart-zone">¿A dónde va el pedido?</label>
+                <select id="cart-zone" value={zone} onChange={(e) => setZone(e.target.value)}>
+                  <option value="quito">Dentro de Quito — {summary.isFreeShipping ? "gratis" : formatPrice(summary.quitoRate)}</option>
+                  <option value="fuera">Fuera de Quito — {summary.isFreeShipping ? "gratis" : formatPrice(summary.fueraRate)}</option>
+                </select>
               </div>
-              <div className="free-shipping-track">
+
+              {summary.isFreeShipping ? (
+                <p className="shipping-msg is-success">
+                  <SparklesIcon size={16} />
+                  <span>
+                    Envío <strong>gratis a {zone === "fuera" ? "fuera de Quito" : "Quito"}</strong> y a todo el país.
+                    Tu compra es de {formatPrice(summary.subtotal)} (el mínimo para envío gratis es {formatPrice(summary.freeMin)}).
+                  </span>
+                </p>
+              ) : (
+                <p className="shipping-msg">
+                  <TruckIcon size={16} />
+                  <span>
+                    Envío a {zone === "fuera" ? "fuera de Quito" : "Quito"}: <strong>{formatPrice(summary.shipping)}</strong>.
+                    Desde {formatPrice(summary.freeMin)} queda <strong>gratis en todo el país</strong>.
+                    Te faltan <strong>{formatPrice(summary.neededForFreeShipping)}</strong>.
+                  </span>
+                </p>
+              )}
+
+              <ul className="shipping-rules">
+                <li className={zone === "quito" ? "is-now" : undefined}>
+                  Quito: {summary.isFreeShipping ? "gratis" : formatPrice(summary.quitoRate)}
+                </li>
+                <li className={zone === "fuera" ? "is-now" : undefined}>
+                  Fuera de Quito: {summary.isFreeShipping ? "gratis" : formatPrice(summary.fueraRate)}
+                </li>
+                <li>Gratis desde {formatPrice(summary.freeMin)} (Quito y resto del país)</li>
+              </ul>
+
+              <div className="free-shipping-track" aria-hidden="true">
                 <div
                   className={`free-shipping-fill${summary.isFreeShipping ? " is-completed" : ""}`}
                   style={{ width: `${summary.progressPercent}%` }}
@@ -188,13 +213,6 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay,
             </div>
 
             <footer className="drawer-foot">
-              <div className="form-group cart-zone">
-                <label htmlFor="cart-zone">¿El paquete va a Quito?</label>
-                <select id="cart-zone" value={zone} onChange={(e) => setZone(e.target.value)}>
-                  <option value="quito">Sí, dentro de Quito</option>
-                  <option value="fuera">No, fuera de Quito</option>
-                </select>
-              </div>
               <div className="cart-breakdown">
                 <div className="breakdown-row">
                   <span>Subtotal</span>
@@ -207,40 +225,60 @@ export default function CartDrawer({ open, items, onClose, onQty, onOpenCardPay,
                   </div>
                 )}
                 <div className="breakdown-row">
-                  <span>Envío {zone === "fuera" ? "fuera de Quito" : "en Quito"}</span>
+                  <span>Envío a {zone === "fuera" ? "fuera de Quito" : "Quito"}</span>
                   <span className={summary.shipping === 0 ? "shipping-free-tag" : undefined}>
-                    {summary.shipping === 0 ? "¡GRATIS!" : formatPrice(summary.shipping)}
+                    {summary.shipping === 0 ? "Gratis" : formatPrice(summary.shipping)}
                   </span>
                 </div>
-                {summary.outsideExtra > 0 && (
-                  <div className="breakdown-row">
-                    <span>Recargo fuera de Quito</span>
-                    <span>{formatPrice(summary.outsideExtra)}</span>
-                  </div>
-                )}
                 <div className="breakdown-row is-total">
                   <span>Total</span>
                   <strong>{formatPrice(summary.total)}</strong>
                 </div>
               </div>
 
+              {!customer && (
+                <p className="pay-login-hint">Para pagar o coordinar el pedido debes iniciar sesión.</p>
+              )}
               <button
                 type="button"
                 className="btn btn-card-pay"
                 onClick={() => {
+                  if (!customer) {
+                    onNeedAuth?.({ type: "checkout", method: "transfer", summary });
+                    return;
+                  }
                   onClose();
-                  onOpenCardPay?.(summary);
+                  onOpenCheckout?.(summary, "transfer");
                 }}
               >
-                <CreditCardIcon size={18} /> Pagar con Tarjeta ({formatPrice(summary.total)})
+                Transferir con Deuna ({formatPrice(summary.total)})
+              </button>
+              <button
+                type="button"
+                className="btn btn-pay-secondary"
+                onClick={() => {
+                  if (!customer) {
+                    onNeedAuth?.({ type: "checkout", method: "card", summary });
+                    return;
+                  }
+                  onClose();
+                  onOpenCheckout?.(summary, "card");
+                }}
+              >
+                <CreditCardIcon size={18} /> Pagar con tarjeta
               </button>
               <a
                 className="btn btn-wa-secondary"
-                href={whatsappLink(message)}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={customer ? whatsappLink(message) : "/login"}
+                target={customer ? "_blank" : undefined}
+                rel={customer ? "noopener noreferrer" : undefined}
+                onClick={(event) => {
+                  if (customer) return;
+                  event.preventDefault();
+                  onNeedAuth?.({ type: "whatsapp", url: whatsappLink(message) });
+                }}
               >
-                <WhatsAppIcon size={18} /> O coordinar por WhatsApp
+                <WhatsAppIcon size={18} /> ¿Necesitas ayuda? WhatsApp
               </a>
               <p className="pay-note">Atención directa con {WHATSAPP_DISPLAY}</p>
             </footer>

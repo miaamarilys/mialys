@@ -143,7 +143,7 @@ const FAQS_DATA = [
     categoryLabel: "Pagos y Seguridad",
     highlight: "Sin datos de tarjeta",
     question: "¿Es seguro pagar con tarjeta en Mialys Skin?",
-    answer: "No escribes el número de la tarjeta en la tienda. El pedido se anota aquí y el enlace de pago te llega por WhatsApp. Hasta que ese enlace esté configurado, el botón abre el chat y no hace el cobro.",
+    answer: "El número de tarjeta no se escribe en Mialys. El cobro se hace en PayPhone (Visa, Mastercard, Diners). También puedes transferir el total con Deuna y enviar el comprobante.",
   },
   {
     id: "pago-3",
@@ -170,7 +170,7 @@ const FAQS_DATA = [
   },
 ];
 
-export default function InfoModal({ type, onClose, cart = [], onPayWithCard }) {
+export default function InfoModal({ type, onClose, cart = [], onPayWithCard, onPayWithTransfer }) {
   useEffect(() => {
     if (!type) return undefined;
     function onKeyDown(event) {
@@ -199,7 +199,9 @@ export default function InfoModal({ type, onClose, cart = [], onPayWithCard }) {
           ×
         </button>
         {type === "negocio" && <Business onClose={onClose} />}
-        {type === "pagos" && <Payments cart={cart} onPayWithCard={onPayWithCard} />}
+        {type === "pagos" && (
+          <Payments cart={cart} onPayWithCard={onPayWithCard} onPayWithTransfer={onPayWithTransfer} />
+        )}
         {type === "envios" && <Shipping onClose={onClose} />}
         {type === "faq" && <Faq onClose={onClose} />}
       </div>
@@ -253,7 +255,7 @@ function Business({ onClose }) {
   );
 }
 
-function Payments({ cart, onPayWithCard }) {
+function Payments({ cart, onPayWithCard, onPayWithTransfer }) {
   const [selected, setSelected] = useState(null);
   const current = PAYMENTS.find((item) => item.id === selected) || PAYMENTS[0];
 
@@ -305,6 +307,7 @@ function Payments({ cart, onPayWithCard }) {
           cart={cart}
           onCancel={() => setSelected(null)}
           onPayWithCard={onPayWithCard}
+          onPayWithTransfer={onPayWithTransfer}
         />
       ) : (
         <p className="pay-detail" aria-live="polite">
@@ -327,7 +330,7 @@ function Payments({ cart, onPayWithCard }) {
   );
 }
 
-function PaymentForm({ method, cart, onCancel, onPayWithCard }) {
+function PaymentForm({ method, cart, onCancel, onPayWithCard, onPayWithTransfer }) {
   const [values, setValues] = useState({});
   const [errors, setErrors] = useState({});
   const [sent, setSent] = useState(false);
@@ -363,6 +366,10 @@ function PaymentForm({ method, cart, onCancel, onPayWithCard }) {
 
     if (method.id === "tarjeta" && cart.length && onPayWithCard) {
       onPayWithCard();
+      return;
+    }
+    if (method.id === "transferencia" && cart.length && onPayWithTransfer) {
+      onPayWithTransfer();
       return;
     }
 
@@ -448,8 +455,8 @@ function PaymentForm({ method, cart, onCancel, onPayWithCard }) {
 }
 
 const SENT_TEXT = {
-  tarjeta: "Te llevamos al cobro seguro con tarjeta. Si tu carrito está vacío, escríbenos por WhatsApp.",
-  transferencia: "Se abrió WhatsApp con tu pedido. Cuando termines la transferencia en Deuna, envía la foto del comprobante en ese chat.",
+  tarjeta: "Te llevamos al cobro. Si PayPhone no está activo, el mismo pedido se paga con Deuna.",
+  transferencia: "El pedido queda anotado. Transfiere con Deuna y envía la foto del comprobante.",
   contraentrega: "Se abrió WhatsApp con tu dirección. Te confirmamos la cobertura y el día de entrega.",
   paypal: "Se abrió WhatsApp con tus datos. Te enviaremos la solicitud de pago a tu correo de PayPal.",
 };

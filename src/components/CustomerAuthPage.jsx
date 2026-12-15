@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { BrandMark } from "./Icons.jsx";
 import GoogleSignIn from "./GoogleSignIn.jsx";
-import { loginCustomer, registerCustomer } from "../services/customerAuth.js";
+import { getCustomer, grantAdminSession, isStaffUser, loginCustomer, needsPhoneSetup, registerCustomer } from "../services/customerAuth.js";
+import CompleteGooglePhone from "./CompleteGooglePhone.jsx";
 
-const ADMIN_EMAILS = ["admin@mialys.com", "admin"];
-
-export default function CustomerAuthPage({ mode = "register", onDone, onAdminLogin, onSwitch, onBack }) {
+export default function CustomerAuthPage({ mode = "register", fromCheckout = false, onDone, onAdminLogin, onSwitch, onBack }) {
   const isRegister = mode === "register";
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pendingGoogle, setPendingGoogle] = useState(null);
   const [form, setForm] = useState({
     name: "",
     phone: "",
@@ -26,12 +26,6 @@ export default function CustomerAuthPage({ mode = "register", onDone, onAdminLog
     e.preventDefault();
     setLoading(true);
     setError("");
-    const loginValue = (form.login || form.phone).trim().toLowerCase();
-    if (!isRegister && ADMIN_EMAILS.includes(loginValue) && form.password.trim() === "admin123") {
-      setLoading(false);
-      onAdminLogin?.();
-      return;
-    }
     const result = isRegister
       ? await registerCustomer({
           name: form.name,
@@ -45,6 +39,19 @@ export default function CustomerAuthPage({ mode = "register", onDone, onAdminLog
       setError(result.error);
       return;
     }
+    finishAuth(result.user);
+  }
+
+  function finishAuth(user) {
+    if (needsPhoneSetup(user)) {
+      setPendingGoogle(user);
+      return;
+    }
+    if (isStaffUser(user)) {
+      grantAdminSession();
+      onAdminLogin?.();
+      return;
+    }
     onDone?.();
   }
 
@@ -55,14 +62,25 @@ export default function CustomerAuthPage({ mode = "register", onDone, onAdminLog
           <BrandMark size={36} />
           <span>Mialys Skin</span>
         </a>
-        <h1>{isRegister ? "Crea tu cuenta" : "Inicia sesión"}</h1>
+        <h1>{pendingGoogle ? "Completa tu teléfono" : isRegister ? "Crea tu cuenta" : "Inicia sesión"}</h1>
         <p>
-          {isRegister
-            ? "Regístrate con tu número de teléfono o con Google para chatear y seguir tus pedidos."
-            : "Entra con tu teléfono, correo o Google. El equipo Mialys usa el mismo acceso para el portal."}
+          {pendingGoogle
+            ? "Así podrás entrar después con Google o con tu número."
+            : fromCheckout
+            ? "Para continuar con la compra debes iniciar sesión o crear tu cuenta."
+            : isRegister
+            ? "Al registrarte entras como cliente, con teléfono o Google, para chatear y seguir tus pedidos."
+            : "Entra con tu teléfono, correo o Google."}
         </p>
 
-        <GoogleSignIn onSuccess={() => onDone?.()} onError={setError} />
+        {pendingGoogle ? (
+          <CompleteGooglePhone user={pendingGoogle} onDone={finishAuth} onError={setError} />
+        ) : (
+          <>
+        <GoogleSignIn
+          onSuccess={(user) => finishAuth(user || getCustomer())}
+          onError={setError}
+        />
 
         <div className="auth-divider"><span>o con teléfono</span></div>
 
@@ -105,13 +123,17 @@ export default function CustomerAuthPage({ mode = "register", onDone, onAdminLog
             {loading ? "Espera…" : isRegister ? "Registrarme" : "Entrar"}
           </button>
         </form>
+          </>
+        )}
 
+        {!pendingGoogle && (
         <p className="auth-switch">
           {isRegister ? "¿Ya tienes cuenta? " : "¿No tienes cuenta? "}
           <button type="button" onClick={onSwitch}>
             {isRegister ? "Inicia sesión" : "Regístrate"}
           </button>
         </p>
+        )}
         <button type="button" className="auth-back" onClick={onBack}>
           Volver a la tienda
         </button>

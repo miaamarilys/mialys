@@ -7,6 +7,7 @@ delete require.cache[require.resolve("./apiHandler.cjs")];
 delete require.cache[require.resolve("./whatsappCloud.cjs")];
 delete require.cache[require.resolve("./payphone.cjs")];
 delete require.cache[require.resolve("./customerAuth.cjs")];
+delete require.cache[require.resolve("./visits.cjs")];
 const { handleApiRequest } = require("./apiHandler.cjs");
 
 function supabaseApiPlugin() {

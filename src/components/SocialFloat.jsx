@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { STORE_URL } from "../config/store.js";
 import { SendIcon, WhatsAppIcon } from "./Icons.jsx";
-import { customerChatId, subscribeChats } from "../services/chatService.js";
+import { chatPhone, customerChatId, subscribeChats } from "../services/chatService.js";
 import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
 
 const LINKS = [
@@ -22,6 +22,7 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
   const [chatOpen, setChatOpen] = useState(Boolean(forceChatOpen && customer));
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState([]);
+  const [chatError, setChatError] = useState("");
   const boardRef = useRef(null);
   const visitor = customer;
   const chatId = customerChatId(customer);
@@ -33,7 +34,7 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
       return;
     }
     const list = await getWhatsAppConversations();
-    const convo = list.find((c) => c.phone === id);
+    const convo = list.find((c) => chatPhone(c.phone) === id);
     setMessages(convo?.messages || []);
   }
 
@@ -61,15 +62,26 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
   async function sendStoreReply(e) {
     e.preventDefault();
     if (!visitor || !draft.trim()) return;
+    if (!chatId) {
+      setChatError("Tu cuenta no tiene teléfono. Complétalo para chatear.");
+      return;
+    }
     const text = draft.trim();
     setDraft("");
-    await sendWhatsAppMessage({
+    setChatError("");
+    const result = await sendWhatsAppMessage({
       to: chatId,
       text,
       name: visitor.name,
       source: "tienda",
       direction: "in",
+      avatar: visitor.picture || "",
     });
+    if (!result.ok) {
+      setDraft(text);
+      setChatError(result.error || "No se pudo enviar. Intenta de nuevo.");
+      return;
+    }
     loadThread(visitor);
   }
 
@@ -120,10 +132,14 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
                   </div>
                 ))}
               </div>
+              {chatError ? <p className="store-chat-error">{chatError}</p> : null}
               <form className="store-chat-bar" onSubmit={sendStoreReply}>
                 <input
                   value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
+                  onChange={(e) => {
+                    setDraft(e.target.value);
+                    if (chatError) setChatError("");
+                  }}
                   placeholder="Escribe un mensaje"
                 />
                 <button type="submit" aria-label="Enviar" disabled={!draft.trim()}>

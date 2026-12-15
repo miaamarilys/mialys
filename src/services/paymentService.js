@@ -21,6 +21,19 @@ export async function prepareCardPayment(payload) {
   return data;
 }
 
+export async function savePayphoneCredentials({ token, storeId }) {
+  const res = await fetch("/api/payments/credentials", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ token, storeId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error || "No se pudieron guardar las credenciales de PayPhone" };
+  }
+  return data;
+}
+
 export async function confirmCardPayment({ id, clientTxId }) {
   const res = await fetch("/api/payments/confirm", {
     method: "POST",

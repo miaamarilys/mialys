@@ -2,19 +2,27 @@ import { useState, useEffect } from "react";
 import { formatPrice } from "../services/cartService.js";
 import { createOrder } from "../services/orderService.js";
 import { calculateCartSummary, whatsappLink } from "../data/products.js";
-import { CARD_PAYMENT_URL } from "../config/store.js";
+import { TRANSFER_QR, TRANSFER_URL } from "../config/store.js";
 import { getPaymentStatus, prepareCardPayment } from "../services/paymentService.js";
 import {
   CloseIcon,
   CheckIcon,
-  CalendarIcon,
   MapPinIcon,
   TruckIcon,
   CreditCardIcon,
   LockIcon,
+  WhatsAppIcon,
 } from "./Icons.jsx";
 
-export default function CardPaymentModal({ open, items, summary, onClose, onSuccess }) {
+export default function CardPaymentModal({
+  open,
+  items,
+  summary,
+  customer,
+  initialMethod = "transfer",
+  onClose,
+  onSuccess,
+}) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -24,52 +32,99 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
   const [completedOrder, setCompletedOrder] = useState(null);
   const [zone, setZone] = useState(summary?.zone || "quito");
   const [gateway, setGateway] = useState({ configured: false });
+  const [payMethod, setPayMethod] = useState(initialMethod === "card" ? "card" : "transfer");
+  const [cardPayUrl, setCardPayUrl] = useState("");
+  const [cardOrderId, setCardOrderId] = useState("");
 
   useEffect(() => {
-    if (open && summary?.zone) setZone(summary.zone);
-  }, [open, summary?.zone]);
+    if (!open) {
+      setCompletedOrder(null);
+      setError("");
+      setProcessing(false);
+      setCardPayUrl("");
+      setCardOrderId("");
+      return;
+    }
+    if (summary?.zone) setZone(summary.zone);
+    if (customer) {
+      setName(customer.name || "");
+      setPhone(customer.phone || "");
+      setEmail(customer.email || "");
+    }
+    setPayMethod(initialMethod === "card" ? "card" : "transfer");
+  }, [open, summary?.zone, customer, initialMethod]);
 
   useEffect(() => {
     if (!open) return undefined;
     getPaymentStatus().then(setGateway);
     return undefined;
-  }, [open]);
+  }, [open, initialMethod]);
 
   if (!open) return null;
 
   const finalSummary = calculateCartSummary(items, summary?.couponApplied?.code || null, zone);
+  const cardReady = Boolean(gateway.configured);
+  const isTransfer = payMethod === "transfer";
+
+  function receiptWhatsApp(order) {
+    return whatsappLink(
+      [
+        `Hola, ya transferí el pedido #${order.id} por ${formatPrice(order.total)} con Deuna.`,
+        `Nombre: ${order.customer_name}`,
+        `Dirección: ${order.customer_address}`,
+        "Adjunto la foto del comprobante.",
+      ].join("\n")
+    );
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!name.trim() || !phone.trim() || !address.trim()) {
-      setError("Por favor completa tu nombre, teléfono y dirección de envío.");
+    if (!customer) {
+      setError("Debes iniciar sesión para continuar con la compra.");
+      return;
+    }
+    if (!name.trim()) {
+      setError("Escribe tu nombre y apellido.");
+      return;
+    }
+    if (phone.replace(/\D/g, "").length < 9) {
+      setError("Escribe un teléfono de WhatsApp válido, de al menos 9 dígitos.");
+      return;
+    }
+    if (address.trim().length < 8) {
+      setError("Escribe la dirección completa de entrega (calle, número y ciudad).");
       return;
     }
 
     setError("");
     setProcessing(true);
 
+    const couponNote = finalSummary.couponApplied ? `Cupón: ${finalSummary.couponApplied.code}. ` : "";
+    const shipNote = `Envío: ${finalSummary.shipping === 0 ? "Gratis" : formatPrice(finalSummary.shipping)}.`;
+
     try {
-      const newOrder = await createOrder({
-        customerName: name,
-        customerPhone: phone,
-        customerEmail: email,
-        customerAddress: address,
-        items,
-        total: finalSummary.total,
-        paymentMethod: gateway.configured ? "Tarjeta PayPhone (pendiente)" : "Tarjeta — pendiente de enlace seguro",
-        status: "Pendiente de pago",
-        shipping: finalSummary.shipping,
-        shippingZone: finalSummary.zone,
-        city: zone === "quito" ? "Quito" : "Fuera de Quito",
-        notes: `Pago con tarjeta por ${formatPrice(finalSummary.total)}. ${
-          finalSummary.couponApplied ? `Cupón: ${finalSummary.couponApplied.code}. ` : ""
-        }Envío: ${finalSummary.shipping === 0 ? "Gratis" : formatPrice(finalSummary.shipping)}`,
-      });
+      if (!isTransfer) {
+        if (!cardReady) {
+          setError("Falta conectar PayPhone. En el portal, Configuración, pega Token y Store ID (ambiente Pruebas) y vuelve a intentar.");
+          setProcessing(false);
+          return;
+        }
+        const newOrder = await createOrder({
+          customerName: name,
+          customerPhone: phone,
+          customerEmail: email,
+          customerAddress: address,
+          items,
+          total: finalSummary.total,
+          paymentMethod: "Tarjeta PayPhone (pendiente)",
+          status: "Pendiente de pago",
+          shipping: finalSummary.shipping,
+          shippingZone: finalSummary.zone,
+          city: zone === "quito" ? "Quito" : "Fuera de Quito",
+          notes: `Pago con tarjeta por ${formatPrice(finalSummary.total)}. ${couponNote}${shipNote}`,
+        });
 
-      sessionStorage.setItem("mialys_pending_pay", newOrder.id);
-
-      if (gateway.configured) {
+        sessionStorage.setItem("mialys_pending_pay", newOrder.id);
         const prepared = await prepareCardPayment({
           orderId: newOrder.id,
           amount: finalSummary.total,
@@ -83,28 +138,34 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
           },
         });
         if (!prepared.ok || !prepared.payWithCard) {
-          setError(prepared.error || "PayPhone no pudo abrir el cobro. Revisa el token y el Store ID.");
+          setError(prepared.error || "PayPhone no pudo abrir el cobro. Puedes pagar por transferencia Deuna.");
+          setPayMethod("transfer");
           setProcessing(false);
           return;
         }
-        window.location.assign(prepared.payWithCard);
+        setCardOrderId(newOrder.id);
+        setCardPayUrl(prepared.payWithCard);
+        setProcessing(false);
         return;
       }
 
-      if (CARD_PAYMENT_URL) {
-        window.location.assign(CARD_PAYMENT_URL);
-        return;
-      }
+      const newOrder = await createOrder({
+        customerName: name,
+        customerPhone: phone,
+        customerEmail: email,
+        customerAddress: address,
+        items,
+        total: finalSummary.total,
+        paymentMethod: "Transferencia Deuna",
+        status: "Pendiente de comprobante",
+        shipping: finalSummary.shipping,
+        shippingZone: finalSummary.zone,
+        city: zone === "quito" ? "Quito" : "Fuera de Quito",
+        notes: `Transferencia Deuna por ${formatPrice(finalSummary.total)}. ${couponNote}${shipNote} Enlace: ${TRANSFER_URL}`,
+      });
 
-      const lines = [
-        `Hola, quiero pagar con tarjeta el pedido #${newOrder.id} por ${formatPrice(finalSummary.total)}.`,
-        `Nombre: ${name.trim()}`,
-        `Teléfono: ${phone.trim()}`,
-        `Dirección: ${address.trim()}`,
-        "Aún no está conectada la pasarela PayPhone; por favor envíenme el enlace de pago.",
-      ];
-      window.open(whatsappLink(lines.join("\n")), "_blank", "noopener,noreferrer");
       setCompletedOrder(newOrder);
+      onSuccess?.(newOrder);
     } catch {
       setError("No se pudo registrar el pedido. Intenta de nuevo.");
     } finally {
@@ -115,38 +176,72 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
   return (
     <div className="card-pay-overlay" role="dialog" aria-modal="true">
       <div className="card-pay-backdrop" onClick={onClose} />
-      <div className="card-pay-modal">
+      <div className={cardPayUrl ? "card-pay-modal is-card-form" : "card-pay-modal"}>
         <header className="card-pay-head">
-          <h3>{completedOrder ? "Pedido listo para pagar" : "Pago con tarjeta"}</h3>
-          <button type="button" className="card-pay-close" onClick={onClose} aria-label="Cerrar ventana"><CloseIcon size={18} /></button>
+          <h3>
+            {completedOrder
+              ? "Pedido registrado"
+              : cardPayUrl
+              ? "Paga con tu tarjeta"
+              : "Cómo quieres pagar"}
+          </h3>
+          <button type="button" className="card-pay-close" onClick={onClose} aria-label="Cerrar ventana">
+            <CloseIcon size={18} />
+          </button>
         </header>
 
-        {completedOrder ? (
+        {cardPayUrl ? (
+          <div className="card-pay-hosted">
+            <p className="pay-bank-lead">
+              <LockIcon size={15} /> Escribe el número, la fecha y el CVV en este formulario seguro de PayPhone.
+              Mialys no ve, no envía y no guarda esos datos. Pedido #{cardOrderId} · {formatPrice(finalSummary.total)}.
+            </p>
+            <iframe
+              className="payphone-card-frame"
+              title="Formulario seguro de tarjeta PayPhone"
+              src={cardPayUrl}
+              allow="payment *"
+            />
+            <a className="btn btn-full" href={cardPayUrl}>
+              Si no carga, abre el formulario de tarjeta
+            </a>
+            <button
+              type="button"
+              className="btn btn-pay-secondary"
+              onClick={() => {
+                setCardPayUrl("");
+                setCardOrderId("");
+              }}
+            >
+              Volver
+            </button>
+          </div>
+        ) : completedOrder ? (
           <div className="card-pay-success">
             <div className="success-icon"><CheckIcon size={24} /></div>
-            <h4>Pedido #{completedOrder.id} registrado, {completedOrder.customer_name}</h4>
+            <h4>Pedido #{completedOrder.id} listo, {completedOrder.customer_name}</h4>
             <p className="success-desc">
-              Pedido por <strong>{formatPrice(completedOrder.total)}</strong>. El enlace de pago con tarjeta llega por WhatsApp. El dinero entra en la cuenta de la tienda y tu tarjeta no se escribe en esta página.
+              Total <strong>{formatPrice(completedOrder.total)}</strong>. Transfiere ese valor con Deuna y envía la foto del comprobante. El envío sale cuando el pago queda acreditado.
             </p>
+            <div className="checkout-deuna">
+              <img className="checkout-deuna-qr" src={TRANSFER_QR} alt="Código Deuna para transferir" />
+              <a className="btn btn-full" href={TRANSFER_URL} target="_blank" rel="noopener noreferrer">
+                Abrir Deuna y transferir {formatPrice(completedOrder.total)}
+              </a>
+            </div>
             <div className="success-box">
-              <p><CalendarIcon size={15} /> <strong>Fecha estimada de envío:</strong> {completedOrder.shipping_date}</p>
-              <p><MapPinIcon size={15} /> <strong>Dirección de entrega:</strong> {completedOrder.customer_address}</p>
+              <p><MapPinIcon size={15} /> <strong>Entrega:</strong> {completedOrder.customer_address}</p>
               <p><TruckIcon size={15} /> <strong>Pedido:</strong> #{completedOrder.id}</p>
             </div>
-            <p className="success-tip">
-              El envío sale cuando el pago queda acreditado. El nombre del titular de la cuenta no se muestra aquí.
-            </p>
-            {CARD_PAYMENT_URL ? (
-              <a className="btn btn-full" href={CARD_PAYMENT_URL} target="_blank" rel="noopener noreferrer">
-                <CreditCardIcon size={18} /> Abrir pago con tarjeta
-              </a>
-            ) : null}
+            <a className="btn btn-wa-secondary" href={receiptWhatsApp(completedOrder)} target="_blank" rel="noopener noreferrer">
+              <WhatsAppIcon size={18} /> Enviar comprobante por WhatsApp
+            </a>
             <button type="button" className="btn btn-full" onClick={onClose}>
               Volver a la tienda
             </button>
           </div>
         ) : (
-          <form className="card-pay-form" onSubmit={handleSubmit}>
+          <form className="card-pay-form" noValidate onSubmit={handleSubmit}>
             <div className="pay-summary">
               <div className="pay-summary-row">
                 <span>Subtotal ({items.reduce((s, i) => s + i.qty, 0)} productos):</span>
@@ -159,43 +254,77 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
                 </div>
               )}
               <div className="pay-summary-row">
-                <span>Envío {finalSummary.zone === "fuera" ? "fuera de Quito" : "en Quito"}:</span>
-                <span>{finalSummary.shipping === 0 ? "¡GRATIS!" : formatPrice(finalSummary.shipping)}</span>
+                <span>
+                  Envío a {finalSummary.zone === "fuera" ? "fuera de Quito" : "Quito"}
+                  {finalSummary.shipping === 0 ? ` (gratis desde ${formatPrice(finalSummary.freeMin)})` : ""}:
+                </span>
+                <span>{finalSummary.shipping === 0 ? "Gratis" : formatPrice(finalSummary.shipping)}</span>
               </div>
-              {finalSummary.outsideExtra > 0 && (
-                <div className="pay-summary-row">
-                  <span>Incluye recargo fuera de Quito:</span>
-                  <span>{formatPrice(finalSummary.outsideExtra)}</span>
-                </div>
-              )}
               <div className="pay-summary-row is-total">
-                <span>Total a pagar con tarjeta:</span>
+                <span>Total a pagar:</span>
                 <strong>{formatPrice(finalSummary.total)}</strong>
               </div>
             </div>
 
             {error && <div className="card-pay-error">{error}</div>}
 
-            <div className="form-section-title">1. Datos de envío</div>
+            <div className="form-section-title">1. Cómo pagar</div>
+            <div className="checkout-methods" role="radiogroup" aria-label="Forma de pago">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isTransfer}
+                className={isTransfer ? "checkout-method is-on" : "checkout-method"}
+                onClick={() => setPayMethod("transfer")}
+              >
+                Transferencia Deuna
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!isTransfer}
+                className={!isTransfer ? "checkout-method is-on" : "checkout-method"}
+                onClick={() => setPayMethod("card")}
+              >
+                Tarjeta
+              </button>
+            </div>
+            <p className="pay-bank-lead">
+              <LockIcon size={15} />{" "}
+              {isTransfer
+                ? "Transfieres el total con Deuna. El pedido queda anotado y envías el comprobante."
+                : cardReady
+                ? "Te llevamos a PayPhone (Visa, Mastercard, Diners). El número de tarjeta no se escribe en Mialys. En Pruebas no se cobra al banco; en Producción el cobro es real."
+                : "Para cobrar con tarjeta pega Token y Store ID de Payphone Developer en Configuración del portal (ambiente Pruebas para ensayos)."}
+            </p>
+
+            {isTransfer && (
+              <div className="checkout-deuna is-form">
+                <img className="checkout-deuna-qr" src={TRANSFER_QR} alt="Código Deuna para transferir" />
+                <p>Transfiere {formatPrice(finalSummary.total)} y luego envía el comprobante.</p>
+              </div>
+            )}
+
+            <div className="form-section-title">2. Datos de envío</div>
             <div className="form-grid-2">
               <div className="form-group">
                 <label>Nombre y apellido *</label>
                 <input
                   type="text"
-                  required
                   placeholder="Ej. María Pérez"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  autoComplete="name"
                 />
               </div>
               <div className="form-group">
                 <label>Teléfono WhatsApp *</label>
                 <input
                   type="tel"
-                  required
                   placeholder="0998444418"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
+                  autoComplete="tel"
                 />
               </div>
             </div>
@@ -222,31 +351,19 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
               <label>Dirección de entrega completa *</label>
               <input
                 type="text"
-                required
                 placeholder="Calle principal, secundaria y número de casa / ciudad"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
+                autoComplete="street-address"
               />
-            </div>
-
-            <div className="form-section-title">2. Pago con tarjeta</div>
-            <p className="pay-bank-lead">
-              <CreditCardIcon size={16} />{" "}
-              {gateway.configured
-                ? "Te llevamos al formulario seguro de PayPhone (Visa, Mastercard, Diners). El cobro es real y el número de tarjeta no se escribe en Mialys."
-                : "Falta conectar PayPhone (TOKEN y STORE ID en .env). Hasta entonces el pedido se registra y se coordina el enlace por WhatsApp."}
-            </p>
-
-            <div className="pay-secure-notice">
-              <LockIcon size={15} /> PCI: la tarjeta se ingresa solo en PayPhone, no en esta web.
             </div>
 
             <button type="submit" className="btn btn-full" disabled={processing}>
               {processing
-                ? "Abriendo cobro seguro..."
-                : gateway.configured
-                ? `Pagar ${formatPrice(finalSummary.total)} con tarjeta`
-                : `Registrar y pedir enlace (${formatPrice(finalSummary.total)})`}
+                ? "Registrando pedido..."
+                : isTransfer
+                ? `Registrar y transferir ${formatPrice(finalSummary.total)}`
+                : `Pagar ${formatPrice(finalSummary.total)} con tarjeta`}
             </button>
           </form>
         )}
@@ -254,4 +371,3 @@ export default function CardPaymentModal({ open, items, summary, onClose, onSucc
     </div>
   );
 }
-

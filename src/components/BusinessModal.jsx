@@ -86,20 +86,8 @@ export default function BusinessModal({ open, onClose }) {
     setAuthLoading(true);
 
     setTimeout(() => {
-      if (
-        (email.trim().toLowerCase() === "admin@mialys.com" || email.trim().toLowerCase() === "admin") &&
-        password.trim() === "admin123"
-      ) {
-        setIsAuthenticated(true);
-        localStorage.setItem("mialys_auth", "true");
-        document.body.classList.add("is-admin");
-        setAuthLoading(false);
-        loadOrders();
-        loadProducts();
-      } else {
-        setAuthLoading(false);
-        setAuthError("Credenciales incorrectas. Revisa tu correo y contraseña.");
-      }
+      setAuthLoading(false);
+      setAuthError("Este acceso ya no está activo. Entra al portal con Google.");
     }, 500);
   }
 
@@ -344,8 +332,8 @@ export default function BusinessModal({ open, onClose }) {
             </button>
 
             <div className="biz-login-demo">
-              <p>¿Acceso rápido de prueba?</p>
-              <button type="button" className="biz-demo-btn" onClick={fillDemoCredentials}>
+              <p>Usa el portal empresarial con tu cuenta de Google autorizada.</p>
+              <button type="button" className="biz-demo-btn" hidden onClick={fillDemoCredentials}>
                 Autocompletar credenciales de Administrador
               </button>
             </div>

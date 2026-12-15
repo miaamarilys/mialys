@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import About from "./components/About.jsx";
 import Benefits from "./components/Benefits.jsx";
 import PortalEmpresarial from "./components/PortalEmpresarial.jsx";
@@ -14,12 +14,21 @@ import Hero from "./components/Hero.jsx";
 import InfoModal from "./components/InfoModal.jsx";
 import Services from "./components/Services.jsx";
 import SocialFloat from "./components/SocialFloat.jsx";
-import CustomerAuthModal from "./components/CustomerAuthModal.jsx";
 import CustomerAuthPage from "./components/CustomerAuthPage.jsx";
-import { getCustomer, subscribeCustomer } from "./services/customerAuth.js";
+import {
+  choseStaffStore,
+  getCustomer,
+  grantAdminSession,
+  isPortalSession,
+  isStaffUser,
+  logoutCustomer,
+  markStaffStore,
+  subscribeCustomer,
+} from "./services/customerAuth.js";
 import { recordPageVisit } from "./services/visitService.js";
 import { updateOrder } from "./services/orderService.js";
 import { confirmCardPayment } from "./services/paymentService.js";
+import { loadCart, saveCart } from "./services/cartService.js";
 
 const CATALOG_CATEGORIES = ["Cremas", "Perfumes", "Desodorantes", "Maquillaje", "Capilar", "Skincare", "Sets"];
 
@@ -39,15 +48,34 @@ function customerAuthMode(pathname = window.location.pathname) {
   return "";
 }
 
+function wantsPortalUrl() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("admin") === "true" || window.location.hash === "#empresarial";
+}
+
+function portalUrl(tab) {
+  const params = new URLSearchParams();
+  params.set("admin", "true");
+  if (tab && tab !== "dashboard") params.set("tab", tab);
+  return `/?${params.toString()}`;
+}
+
+function normalizePortalUrl() {
+  if (!wantsPortalUrl()) return;
+  const tab = new URLSearchParams(window.location.search).get("tab") || "";
+  const next = portalUrl(tab);
+  if (`${window.location.pathname}${window.location.search}` !== next) {
+    window.history.replaceState(null, "", next);
+  }
+}
+
 export default function App() {
-  const [cart, setCart] = useState([]);
+  const [cart, setCart] = useState(() => loadCart());
   const [cartOpen, setCartOpen] = useState(false);
   const [cardPayOpen, setCardPayOpen] = useState(false);
+  const [checkoutMethod, setCheckoutMethod] = useState("transfer");
   const [cartSummary, setCartSummary] = useState(null);
-  const [businessOpen, setBusinessOpen] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("admin") === "true" || window.location.hash === "#empresarial";
-  });
+  const [businessOpen, setBusinessOpen] = useState(() => isPortalSession() && !choseStaffStore());
   const [notice, setNotice] = useState("");
   const [category] = useState(categoryFromUrl);
   const [standalone] = useState(() => categoryFromUrl() !== "Todos");
@@ -55,18 +83,49 @@ export default function App() {
   const [searchProductId, setSearchProductId] = useState(null);
   const [infoType, setInfoType] = useState(null);
   const [aboutPage, setAboutPage] = useState(() => isAboutPath());
-  const [authMode, setAuthMode] = useState(() => customerAuthMode());
+  const [authMode, setAuthMode] = useState(() => {
+    if (isPortalSession() && !choseStaffStore()) return "";
+    if (isStaffUser(getCustomer()) && !choseStaffStore()) return "login";
+    if (wantsPortalUrl() && !isPortalSession()) return "login";
+    return customerAuthMode();
+  });
   const [customer, setCustomer] = useState(() => getCustomer());
-  const [customerAuthOpen, setCustomerAuthOpen] = useState(false);
   const [openStoreChat, setOpenStoreChat] = useState(false);
+  const pendingCheckoutRef = useRef(null);
+  const [checkoutLogin, setCheckoutLogin] = useState(false);
 
   useEffect(() => subscribeCustomer(setCustomer), []);
+  useEffect(() => {
+    if (isPortalSession() && !choseStaffStore()) {
+      normalizePortalUrl();
+      setBusinessOpen(true);
+      setAuthMode("");
+      return;
+    }
+    if (isStaffUser(getCustomer()) && !choseStaffStore()) {
+      window.history.replaceState(null, "", "/login");
+      setBusinessOpen(false);
+      setAuthMode("login");
+      return;
+    }
+    if (wantsPortalUrl() && !isPortalSession()) {
+      window.history.replaceState(null, "", "/login");
+      setBusinessOpen(false);
+      setAuthMode("login");
+    }
+  }, []);
+  useEffect(() => {
+    saveCart(cart);
+  }, [cart]);
   const count = cart.reduce((sum, item) => sum + item.qty, 0);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("admin") === "true" || window.location.hash === "#empresarial") return;
-    recordPageVisit(window.location.pathname || "/");
+    const pathName = (window.location.pathname || "/").replace(/\/+$/, "") || "/";
+    if (pathName !== "/login" && pathName !== "/registro") {
+      recordPageVisit(pathName);
+    }
   }, []);
 
   useEffect(() => {
@@ -77,28 +136,37 @@ export default function App() {
     const orderId = params.get("order") || clientTx || sessionStorage.getItem("mialys_pending_pay");
 
     async function settleCardPayment() {
+      async function markPaid(id, paymentMethod) {
+        await updateOrder(id, {
+          status: "Pagado",
+          payment_method: paymentMethod || "Tarjeta PayPhone",
+        });
+        setCart([]);
+        setNotice(`Compra exitosa. Pedido #${id} pagado con tarjeta.`);
+        sessionStorage.removeItem("mialys_pending_pay");
+      }
+
       if (payId && clientTx) {
         const result = await confirmCardPayment({ id: payId, clientTxId: clientTx });
         if (result.approved && result.orderId) {
-          await updateOrder(result.orderId, {
-            status: "Pagado",
-            payment_method: result.paymentMethod || "Tarjeta PayPhone",
-          });
-          setCart([]);
-          setNotice(`Pago con tarjeta aprobado. Pedido #${result.orderId}`);
+          await markPaid(result.orderId, result.paymentMethod);
         } else {
           setNotice(result.error || "El pago con tarjeta no se completó.");
+          sessionStorage.removeItem("mialys_pending_pay");
         }
-        sessionStorage.removeItem("mialys_pending_pay");
         window.history.replaceState(null, "", window.location.pathname);
         return;
       }
 
       if (pago === "ok" && orderId) {
-        await updateOrder(orderId, { status: "Pagado", payment_method: "Tarjeta PayPhone" });
-        setCart([]);
-        setNotice(`Pago con tarjeta aprobado. Pedido #${orderId}`);
-        sessionStorage.removeItem("mialys_pending_pay");
+        const check = await fetch(`/api/payments/result?order=${encodeURIComponent(orderId)}`)
+          .then((res) => res.json())
+          .catch(() => ({ approved: false }));
+        if (check.approved) {
+          await markPaid(orderId, "Tarjeta PayPhone");
+        } else {
+          setNotice("El cobro con tarjeta no quedó confirmado. Si pagaste, escribe por WhatsApp con el número de pedido.");
+        }
         window.history.replaceState(null, "", window.location.pathname);
         return;
       }
@@ -128,8 +196,35 @@ export default function App() {
 
   useEffect(() => {
     function syncFromUrl() {
-      const params = new URLSearchParams(window.location.search);
-      setBusinessOpen(params.get("admin") === "true" || window.location.hash === "#empresarial");
+      if (wantsPortalUrl()) {
+        if (!isPortalSession()) {
+          window.history.replaceState(null, "", "/login");
+          setBusinessOpen(false);
+          setAuthMode("login");
+          setAboutPage(false);
+          return;
+        }
+        normalizePortalUrl();
+        setAuthMode("");
+        setBusinessOpen(true);
+        setAboutPage(false);
+        return;
+      }
+      if (isPortalSession() && !choseStaffStore()) {
+        normalizePortalUrl();
+        setAuthMode("");
+        setBusinessOpen(true);
+        setAboutPage(false);
+        return;
+      }
+      if (isStaffUser(getCustomer()) && !choseStaffStore() && !customerAuthMode()) {
+        window.history.replaceState(null, "", "/login");
+        setBusinessOpen(false);
+        setAuthMode("login");
+        setAboutPage(false);
+        return;
+      }
+      setBusinessOpen(false);
       setAboutPage(isAboutPath());
       setAuthMode(customerAuthMode());
     }
@@ -187,11 +282,15 @@ export default function App() {
   }
 
   function handlePaymentSuccess(order) {
-    setCart([]); // Desmarca todos los productos del catálogo
+    setCart([]);
     setCartSummary(null);
+    if (order.status === "Pendiente de comprobante") {
+      setNotice(`Pedido #${order.id} anotado. Transfiere con Deuna y envía el comprobante.`);
+      return;
+    }
     setNotice(
       order.status === "Pendiente de pago"
-        ? `Pedido #${order.id} registrado. Paga con tarjeta a la cuenta de Mialys Skin`
+        ? `Pedido #${order.id} registrado. Completa el pago con tarjeta.`
         : `¡Pago exitoso! Pedido #${order.id} registrado para envío`
     );
   }
@@ -201,8 +300,40 @@ export default function App() {
     setModalCategory(product.category || "Todos");
   }
 
-  function handleOpenCardPay(summary) {
+  function resumePendingCheckout() {
+    const pending = pendingCheckoutRef.current;
+    pendingCheckoutRef.current = null;
+    setCheckoutLogin(false);
+    if (!pending) return;
+    if (pending.type === "whatsapp" && pending.url) {
+      window.open(pending.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setCartSummary(pending.summary || null);
+    setCheckoutMethod(pending.method === "card" ? "card" : "transfer");
+    setCardPayOpen(true);
+  }
+
+  function requestCheckoutLogin(pending) {
+    pendingCheckoutRef.current = pending;
+    setCheckoutLogin(true);
+    setCartOpen(false);
+    setCardPayOpen(false);
+    setModalCategory(null);
+    setSearchProductId(null);
+    setInfoType(null);
+    setNotice("Inicia sesión para continuar con la compra");
+    openCustomerAuth("login");
+  }
+
+  function handleOpenCardPay(summary, method = "transfer") {
+    const payMethod = method === "card" ? "card" : "transfer";
+    if (!getCustomer()) {
+      requestCheckoutLogin({ type: "checkout", method: payMethod, summary: summary || null });
+      return;
+    }
     setCartSummary(summary || null);
+    setCheckoutMethod(payMethod);
     setCardPayOpen(true);
   }
 
@@ -214,13 +345,35 @@ export default function App() {
   const closeInfo = useCallback(() => setInfoType(null), []);
 
   const handleOpenBusiness = useCallback(() => {
-    window.history.pushState(null, "", "?admin=true");
+    if (!isStaffUser(getCustomer())) {
+      window.history.replaceState(null, "", "/login");
+      setBusinessOpen(false);
+      setAuthMode("login");
+      setAboutPage(false);
+      return;
+    }
+    grantAdminSession();
+    const url = portalUrl();
+    if (customerAuthMode()) window.history.replaceState(null, "", url);
+    else window.history.pushState(null, "", url);
+    setAuthMode("");
+    setAboutPage(false);
     setBusinessOpen(true);
   }, []);
 
   const handleCloseBusiness = useCallback(() => {
-    window.history.pushState(null, "", window.location.pathname);
+    markStaffStore();
+    window.history.replaceState(null, "", "/");
+    setAuthMode("");
     setBusinessOpen(false);
+  }, []);
+
+  const handlePortalLogout = useCallback(() => {
+    logoutCustomer();
+    window.history.replaceState(null, "", "/login");
+    setBusinessOpen(false);
+    setAuthMode("login");
+    setAboutPage(false);
   }, []);
 
   const openAboutPage = useCallback(() => {
@@ -233,22 +386,30 @@ export default function App() {
   }, []);
 
   const openCustomerAuth = useCallback((mode = "login") => {
-    if (getCustomer()) {
-      setCustomerAuthOpen(true);
+    if (isPortalSession()) {
+      handleOpenBusiness();
       return;
     }
     const path = mode === "register" ? "/registro" : "/login";
     window.history.pushState({ page: "auth" }, "", path);
     setAuthMode(mode);
     setAboutPage(false);
+    setBusinessOpen(false);
     window.scrollTo(0, 0);
-  }, []);
+  }, [handleOpenBusiness]);
 
   const closeCustomerAuthPage = useCallback((options = {}) => {
+    const hadCheckout = Boolean(pendingCheckoutRef.current);
+    if (isStaffUser(getCustomer())) markStaffStore();
     window.history.pushState({ page: "home" }, "", "/");
     setAuthMode("");
-    setOpenStoreChat(Boolean(options.openChat));
+    setOpenStoreChat(Boolean(options.openChat) && !hadCheckout);
     window.scrollTo(0, 0);
+    if (options.resumeCheckout) resumePendingCheckout();
+    else {
+      pendingCheckoutRef.current = null;
+      setCheckoutLogin(false);
+    }
   }, []);
 
   const closeAboutPage = useCallback((hash = "") => {
@@ -265,7 +426,9 @@ export default function App() {
 
   // SI ESTÁ ACTIVO EL PORTAL EMPRESARIAL, RENDERIZA LA PÁGINA COMPLETA
   if (businessOpen) {
-    return <PortalEmpresarial onBackToStore={handleCloseBusiness} />;
+    return (
+      <PortalEmpresarial onBackToStore={handleCloseBusiness} onLogout={handlePortalLogout} />
+    );
   }
 
   return (
@@ -294,7 +457,8 @@ export default function App() {
       {authMode ? (
         <CustomerAuthPage
           mode={authMode}
-          onDone={() => closeCustomerAuthPage({ openChat: true })}
+          fromCheckout={checkoutLogin}
+          onDone={() => closeCustomerAuthPage({ openChat: true, resumeCheckout: true })}
           onAdminLogin={handleOpenBusiness}
           onBack={() => closeCustomerAuthPage()}
           onSwitch={() => openCustomerAuth(authMode === "register" ? "login" : "register")}
@@ -339,42 +503,54 @@ export default function App() {
         onLeaveAbout={aboutPage ? (id) => closeAboutPage(id === "inicio" ? "#inicio" : `#${id}`) : undefined}
       />
       )}
-      <CategoryModal
-        category={modalCategory}
-        onClose={closeModal}
-        onAdd={addToCart}
-        onOpenInfo={setInfoType}
-        cart={cart}
-        onUpdateQty={updateQty}
-        initialProductId={searchProductId}
-      />
-      <InfoModal
-        type={infoType}
-        onClose={closeInfo}
-        cart={cart}
-        onPayWithCard={() => {
-          closeInfo();
-          setCardPayOpen(true);
-        }}
-      />
-      <CartDrawer
-        open={cartOpen}
-        items={cart}
-        onClose={closeCart}
-        onQty={updateQty}
-        onOpenCardPay={handleOpenCardPay}
-        onOpenCatalog={(cat) => {
-          setSearchProductId(null);
-          setModalCategory(cat);
-        }}
-      />
-      <CardPaymentModal
-        open={cardPayOpen}
-        items={cart}
-        summary={cartSummary}
-        onClose={() => setCardPayOpen(false)}
-        onSuccess={handlePaymentSuccess}
-      />
+      {!authMode && (
+        <>
+          <CategoryModal
+            category={modalCategory}
+            onClose={closeModal}
+            onAdd={addToCart}
+            onOpenInfo={setInfoType}
+            cart={cart}
+            onUpdateQty={updateQty}
+            initialProductId={searchProductId}
+          />
+          <InfoModal
+            type={infoType}
+            onClose={closeInfo}
+            cart={cart}
+            onPayWithCard={() => {
+              closeInfo();
+              handleOpenCardPay(null, "card");
+            }}
+            onPayWithTransfer={() => {
+              closeInfo();
+              handleOpenCardPay(null, "transfer");
+            }}
+          />
+          <CartDrawer
+            open={cartOpen}
+            items={cart}
+            customer={customer}
+            onClose={closeCart}
+            onQty={updateQty}
+            onOpenCheckout={handleOpenCardPay}
+            onNeedAuth={(pending) => requestCheckoutLogin(pending)}
+            onOpenCatalog={(cat) => {
+              setSearchProductId(null);
+              setModalCategory(cat);
+            }}
+          />
+          <CardPaymentModal
+            open={cardPayOpen}
+            items={cart}
+            summary={cartSummary}
+            customer={customer}
+            initialMethod={checkoutMethod}
+            onClose={() => setCardPayOpen(false)}
+            onSuccess={handlePaymentSuccess}
+          />
+        </>
+      )}
       {notice && (
         <div className="toast" role="status">
           {notice}
@@ -387,11 +563,6 @@ export default function App() {
           onNeedAuth={() => openCustomerAuth("register")}
         />
       )}
-      <CustomerAuthModal
-        open={customerAuthOpen}
-        customer={customer}
-        onClose={() => setCustomerAuthOpen(false)}
-      />
     </>
   );
 }

@@ -1,6 +1,14 @@
 const CHAT_KEY = "mialys_portal_chats";
 const VISITOR_KEY = "mialys_chat_visitor";
 const CHAT_EVENT = "mialys-chat";
+const CHANNEL_NAME = "mialys-chat-bus";
+
+let chatChannel;
+function getChannel() {
+  if (typeof BroadcastChannel === "undefined") return null;
+  if (!chatChannel) chatChannel = new BroadcastChannel(CHANNEL_NAME);
+  return chatChannel;
+}
 
 export function chatPhone(phone) {
   const raw = String(phone || "").trim();
@@ -29,24 +37,47 @@ export function customerChatId(user) {
   return "";
 }
 
+function messageKey(msg) {
+  return `${msg.direction}|${String(msg.text || "").trim()}|${String(msg.at || "").slice(0, 16)}`;
+}
+
 function dedupeMessages(messages) {
   const seen = new Set();
   return (messages || []).filter((msg) => {
-    const key = `${msg.direction}|${msg.text}|${String(msg.at || "").slice(0, 16)}`;
+    const key = messageKey(msg);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
 }
 
+function lastInboundAt(convo) {
+  const msgs = convo?.messages || [];
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    if (msgs[i]?.direction === "in") return String(msgs[i].at || "");
+  }
+  return "";
+}
+
+function normalizeConvo(convo) {
+  if (!convo) return null;
+  const phone = chatPhone(convo.phone);
+  if (!phone) return null;
+  const messages = dedupeMessages(convo.messages).sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
+  return {
+    ...convo,
+    phone,
+    name: convo.name || phone,
+    messages,
+    updatedAt: convo.updatedAt || messages[messages.length - 1]?.at || "",
+  };
+}
+
 function readLocal() {
   try {
     const parsed = JSON.parse(localStorage.getItem(CHAT_KEY) || "[]");
     if (!Array.isArray(parsed)) return [];
-    return parsed.map((convo) => ({
-      ...convo,
-      messages: dedupeMessages(convo.messages),
-    }));
+    return mergeConversations(parsed);
   } catch {
     return [];
   }
@@ -55,72 +86,90 @@ function readLocal() {
 function writeLocal(list) {
   localStorage.setItem(CHAT_KEY, JSON.stringify(list));
   window.dispatchEvent(new Event(CHAT_EVENT));
+  getChannel()?.postMessage({ type: "sync" });
 }
 
 export function getLocalConversations() {
-  return readLocal().sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+  return readLocal();
 }
 
 export function setLocalConversations(list) {
-  writeLocal(Array.isArray(list) ? list : []);
+  writeLocal(mergeConversations(Array.isArray(list) ? list : []));
 }
 
-export function appendChatMessage({ phone, name, text, direction = "out", source = "portal" }) {
+export function appendChatMessage({ phone, name, text, direction = "out", source = "portal", avatar = "" }) {
   const id = chatPhone(phone);
   const body = String(text || "").trim();
   if (!id || !body) return null;
-  const list = readLocal();
   const now = new Date().toISOString();
-  let convo = list.find((c) => c.phone === id);
-  if (!convo) {
-    convo = { phone: id, name: name || id, messages: [], updatedAt: now, source: source || "web" };
-    list.unshift(convo);
-  }
-  if (name) convo.name = name;
-  convo.updatedAt = now;
-  convo.messages = convo.messages || [];
-  convo.messages.push({
-    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    direction,
-    text: body,
-    at: now,
-    source: source || "web",
-  });
-  list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  writeLocal(list);
-  return convo;
+  const next = mergeConversations(readLocal(), [
+    {
+      phone: id,
+      name: name || id,
+      avatar: avatar || "",
+      updatedAt: now,
+      source: source || "web",
+      unread: direction === "in" ? 1 : 0,
+      messages: [
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          direction,
+          text: body,
+          at: now,
+          source: source || "web",
+        },
+      ],
+    },
+  ]);
+  writeLocal(next);
+  return next.find((c) => c.phone === id) || null;
 }
 
 export function mergeConversations(...lists) {
   const map = new Map();
-  lists.flat().forEach((convo) => {
-    if (!convo?.phone) return;
-    const phone = chatPhone(convo.phone);
-    const current = map.get(phone) || { phone, name: convo.name || phone, messages: [], updatedAt: convo.updatedAt };
-    if (convo.name) current.name = convo.name;
-    const seen = new Set(
-      (current.messages || []).map((m) => `${m.direction}|${m.text}|${String(m.at || "").slice(0, 16)}`)
-    );
+  lists.flat().forEach((raw) => {
+    const convo = normalizeConvo(raw);
+    if (!convo) return;
+    const current = map.get(convo.phone);
+    if (!current) {
+      map.set(convo.phone, convo);
+      return;
+    }
+    if (convo.name && convo.name !== convo.phone) current.name = convo.name;
+    if (convo.avatar) current.avatar = convo.avatar;
+    const incomingLastIn = lastInboundAt(convo);
+    const currentLastIn = lastInboundAt(current);
+    const seen = new Set((current.messages || []).map(messageKey));
     (convo.messages || []).forEach((msg) => {
-      const key = `${msg.direction}|${msg.text}|${String(msg.at || "").slice(0, 16)}`;
+      const key = messageKey(msg);
       if (seen.has(key)) return;
       seen.add(key);
       current.messages.push(msg);
     });
-    current.messages.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    current.messages.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
     if (String(convo.updatedAt || "") > String(current.updatedAt || "")) current.updatedAt = convo.updatedAt;
-    map.set(phone, current);
+    if (String(convo.lastReadAt || "") > String(current.lastReadAt || "")) {
+      current.lastReadAt = convo.lastReadAt;
+    }
+    if (typeof convo.unread === "number") {
+      if (incomingLastIn > currentLastIn) current.unread = convo.unread;
+      else if (typeof current.unread !== "number") current.unread = convo.unread;
+      else current.unread = Math.min(Number(current.unread) || 0, convo.unread);
+    }
   });
   return [...map.values()].sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
 }
 
 export function subscribeChats(onChange) {
-  const notify = () => onChange(getLocalConversations());
+  const notify = () => onChange();
   window.addEventListener(CHAT_EVENT, notify);
   window.addEventListener("storage", notify);
+  const channel = getChannel();
+  channel?.addEventListener("message", notify);
   return () => {
     window.removeEventListener(CHAT_EVENT, notify);
     window.removeEventListener("storage", notify);
+    channel?.removeEventListener("message", notify);
   };
 }
 
@@ -137,6 +186,14 @@ export function saveChatVisitor({ name, phone }) {
   if (!visitor.name || !visitor.phone) return null;
   localStorage.setItem(VISITOR_KEY, JSON.stringify(visitor));
   return visitor;
+}
+
+export function unreadCount(convo) {
+  const readAt = String(convo?.lastReadAt || "");
+  if (readAt) {
+    return (convo.messages || []).filter((msg) => msg.direction === "in" && String(msg.at || "") > readAt).length;
+  }
+  return Math.max(0, Number(convo?.unread) || 0);
 }
 
 export function lastPreview(convo) {

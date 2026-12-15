@@ -1,7 +1,58 @@
+const fs = require('fs');
+const path = require('path');
 const { Pool } = require('pg');
 const { handleWhatsApp } = require('./whatsappCloud.cjs');
 const { handlePayments } = require('./payphone.cjs');
 const { handleCustomerAuth } = require('./customerAuth.cjs');
+const { handleVisits } = require('./visits.cjs');
+
+const ORDERS_PATH = process.env.VERCEL
+  ? path.join('/tmp', 'mialys-orders.json')
+  : path.join(__dirname, '.data', 'orders.json');
+
+function readLocalOrders() {
+  try {
+    if (!fs.existsSync(ORDERS_PATH)) return [];
+    const parsed = JSON.parse(fs.readFileSync(ORDERS_PATH, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalOrders(list) {
+  const dir = path.dirname(ORDERS_PATH);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(ORDERS_PATH, JSON.stringify(list, null, 2), 'utf8');
+}
+
+function upsertLocalOrder(order) {
+  const list = readLocalOrders();
+  const idx = list.findIndex((entry) => String(entry.id) === String(order.id));
+  const next = {
+    ...order,
+    created_at: order.created_at || new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  if (idx >= 0) list[idx] = { ...list[idx], ...next };
+  else list.unshift(next);
+  writeLocalOrders(list);
+  return next;
+}
+
+function patchLocalOrder(id, updates) {
+  const list = readLocalOrders();
+  const idx = list.findIndex((entry) => String(entry.id) === String(id));
+  if (idx < 0) {
+    const created = { id, ...updates, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    list.unshift(created);
+    writeLocalOrders(list);
+    return created;
+  }
+  list[idx] = { ...list[idx], ...updates, updated_at: new Date().toISOString() };
+  writeLocalOrders(list);
+  return list[idx];
+}
 
 const pool = new Pool({
   host: 'aws-0-ca-central-1.pooler.supabase.com',
@@ -35,6 +86,11 @@ async function handleApiRequest(req, res) {
   if (path.startsWith('/api/auth')) {
     const handledAuth = await handleCustomerAuth(req, res, url);
     if (handledAuth) return true;
+  }
+
+  if (path.startsWith('/api/visits')) {
+    const handledVisits = await handleVisits(req, res, url);
+    if (handledVisits) return true;
   }
 
   try {
@@ -122,8 +178,16 @@ async function handleApiRequest(req, res) {
 
     // ORDERS
     if (path === '/api/orders' && method === 'GET') {
-      const { rows } = await pool.query('SELECT * FROM public.orders ORDER BY created_at DESC');
-      res.end(JSON.stringify(rows));
+      try {
+        const { rows } = await pool.query('SELECT * FROM public.orders ORDER BY created_at DESC');
+        if (Array.isArray(rows) && rows.length > 0) {
+          res.end(JSON.stringify(rows));
+          return true;
+        }
+      } catch (err) {
+        console.warn('orders GET fallback:', err.message);
+      }
+      res.end(JSON.stringify(readLocalOrders()));
       return true;
     }
 
@@ -133,24 +197,29 @@ async function handleApiRequest(req, res) {
       req.on('end', async () => {
         try {
           const o = JSON.parse(body);
-          await pool.query(`
-            INSERT INTO public.orders (
-              id, customer_name, customer_phone, customer_email, customer_address,
-              items, total, payment_method, status, shipping_date, tracking_number, carrier, notes
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-            ON CONFLICT (id) DO UPDATE SET
-              status = EXCLUDED.status,
-              tracking_number = EXCLUDED.tracking_number,
-              carrier = EXCLUDED.carrier,
-              shipping_date = EXCLUDED.shipping_date,
-              updated_at = NOW();
-          `, [
-            o.id, o.customer_name, o.customer_phone, o.customer_email || '',
-            o.customer_address || '', JSON.stringify(o.items || []), o.total,
-            o.payment_method || 'Tarjeta', o.status || 'En preparación',
-            o.shipping_date || '', o.tracking_number || '', o.carrier || '', o.notes || ''
-          ]);
-          res.end(JSON.stringify({ success: true, order: o }));
+          try {
+            await pool.query(`
+              INSERT INTO public.orders (
+                id, customer_name, customer_phone, customer_email, customer_address,
+                items, total, payment_method, status, shipping_date, tracking_number, carrier, notes
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+              ON CONFLICT (id) DO UPDATE SET
+                status = EXCLUDED.status,
+                tracking_number = EXCLUDED.tracking_number,
+                carrier = EXCLUDED.carrier,
+                shipping_date = EXCLUDED.shipping_date,
+                updated_at = NOW();
+            `, [
+              o.id, o.customer_name, o.customer_phone, o.customer_email || '',
+              o.customer_address || '', JSON.stringify(o.items || []), o.total,
+              o.payment_method || 'Tarjeta', o.status || 'En preparación',
+              o.shipping_date || '', o.tracking_number || '', o.carrier || '', o.notes || ''
+            ]);
+          } catch (err) {
+            console.warn('orders POST db:', err.message);
+          }
+          const saved = upsertLocalOrder(o);
+          res.end(JSON.stringify({ success: true, order: saved }));
         } catch (e) {
           res.statusCode = 500;
           res.end(JSON.stringify({ error: e.message }));
@@ -166,19 +235,26 @@ async function handleApiRequest(req, res) {
       req.on('end', async () => {
         try {
           const updates = JSON.parse(body);
-          const fields = [];
-          const values = [];
-          let idx = 1;
+          try {
+            const fields = [];
+            const values = [];
+            let idx = 1;
 
-          if (updates.status !== undefined) { fields.push(`status = $${idx++}`); values.push(updates.status); }
-          if (updates.tracking_number !== undefined) { fields.push(`tracking_number = $${idx++}`); values.push(updates.tracking_number); }
-          if (updates.carrier !== undefined) { fields.push(`carrier = $${idx++}`); values.push(updates.carrier); }
-          if (updates.shipping_date !== undefined) { fields.push(`shipping_date = $${idx++}`); values.push(updates.shipping_date); }
+            if (updates.status !== undefined) { fields.push(`status = $${idx++}`); values.push(updates.status); }
+            if (updates.payment_method !== undefined) { fields.push(`payment_method = $${idx++}`); values.push(updates.payment_method); }
+            if (updates.tracking_number !== undefined) { fields.push(`tracking_number = $${idx++}`); values.push(updates.tracking_number); }
+            if (updates.carrier !== undefined) { fields.push(`carrier = $${idx++}`); values.push(updates.carrier); }
+            if (updates.shipping_date !== undefined) { fields.push(`shipping_date = $${idx++}`); values.push(updates.shipping_date); }
 
-          fields.push(`updated_at = NOW()`);
-          values.push(id);
-
-          await pool.query(`UPDATE public.orders SET ${fields.join(', ')} WHERE id = $${idx}`, values);
+            if (fields.length) {
+              fields.push(`updated_at = NOW()`);
+              values.push(id);
+              await pool.query(`UPDATE public.orders SET ${fields.join(', ')} WHERE id = $${idx}`, values);
+            }
+          } catch (err) {
+            console.warn('orders PUT db:', err.message);
+          }
+          patchLocalOrder(id, updates);
           res.end(JSON.stringify({ success: true }));
         } catch (e) {
           res.statusCode = 500;
@@ -305,4 +381,15 @@ async function handleApiRequest(req, res) {
   return false;
 }
 
-module.exports = { handleApiRequest };
+async function markOrderPaid(id, paymentMethod) {
+  const paid = "Pagado";
+  const method = paymentMethod || "Tarjeta PayPhone";
+  await pool.query(
+    `UPDATE public.orders
+     SET status = $1, payment_method = $2, updated_at = NOW()
+     WHERE id = $3`,
+    [paid, method, id]
+  );
+}
+
+module.exports = { handleApiRequest, markOrderPaid };

@@ -9,10 +9,23 @@ import {
   deleteProduct,
 } from "../services/productService.js";
 import { formatPrice } from "../services/cartService.js";
-import { getVisitStats } from "../services/visitService.js";
-import { sendWhatsAppMessage } from "../services/whatsappService.js";
+import {
+  buildActivityBuckets,
+  dayKeyFrom,
+  emptyVisitStats,
+  fetchVisitStats,
+  hourKeyFrom,
+  monthKeyFrom,
+  tzParts,
+  visitsForBucket,
+} from "../services/visitService.js";
+import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
+import { subscribeChats, unreadCount } from "../services/chatService.js";
 import WhatsAppInbox from "./WhatsAppInbox.jsx";
-import { BRAND_FILTERS, COUPONS as DEFAULT_COUPONS } from "../data/products.js";
+import ChatScriptsPage from "./ChatScriptsPage.jsx";
+import { BRAND_FILTERS } from "../data/products.js";
+import { generateCouponCode, loadCoupons, saveCoupons } from "../services/couponService.js";
+import { getPaymentStatus, savePayphoneCredentials } from "../services/paymentService.js";
 import {
   DashboardIcon,
   PackageIcon,
@@ -25,11 +38,12 @@ import {
   EyeIcon,
   EyeOffIcon,
   PencilIcon,
+  CopyIcon,
   TrashIcon,
   WhatsAppIcon,
+  ChatScriptsIcon,
   SearchIcon,
   DownloadIcon,
-  RefreshIcon,
   PlusIcon,
   CloseIcon,
   CheckIcon,
@@ -45,9 +59,22 @@ import {
   MenuIcon,
   FilterIcon,
 } from "./Icons.jsx";
+import {
+  deleteAccount,
+  getCustomer,
+  getPortalOperator,
+  isPortalSession,
+  isStaffUser,
+  isSuperAdmin,
+  listAccounts,
+  saveAccount,
+  staffRoleLabel,
+} from "../services/customerAuth.js";
+const MONTH_SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
 const ORDER_STATUS_MAP = {
   "Pendiente de pago": { label: "Pendiente de pago", badgeClass: "status-wait" },
+  "Pendiente de comprobante": { label: "Pendiente de comprobante", badgeClass: "status-wait" },
   "En preparación": { label: "En preparación", badgeClass: "status-prep" },
   "Enviado": { label: "Enviado en camino", badgeClass: "status-sent" },
   "Entregado": { label: "Completado", badgeClass: "status-done" },
@@ -113,37 +140,56 @@ const IMAGE_PRESETS = [
   { label: "Local Productos / Detalle", url: "/local/local-productos.jpg" },
 ];
 
-export default function PortalEmpresarial({ onBackToStore }) {
-  // Autenticación
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
-    return localStorage.getItem("mialys_auth") === "true";
-  });
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [authLoading, setAuthLoading] = useState(false);
+function readPortalAuthed() {
+  return isPortalSession();
+}
 
-  // Navegación Sidebar: "dashboard" | "orders" | "catalog" | "coupons" | "settings"
-  const [activeTab, setActiveTab] = useState("dashboard");
+export default function PortalEmpresarial({ onBackToStore, onLogout }) {
+  // Autenticación
+  const [isAuthenticated, setIsAuthenticated] = useState(() => readPortalAuthed());
+
+  const PORTAL_TABS = ["dashboard", "orders", "contacts", "users", "chat", "scripts", "catalog", "coupons", "settings"];
+  const PORTAL_TAB_KEY = "mialys_portal_tab";
+
+  function readPortalTab() {
+    const fromUrl = new URLSearchParams(window.location.search).get("tab");
+    if (PORTAL_TABS.includes(fromUrl)) return fromUrl;
+    const saved = localStorage.getItem(PORTAL_TAB_KEY);
+    if (PORTAL_TABS.includes(saved)) return saved;
+    return "dashboard";
+  }
+
+  const [activeTab, setActiveTab] = useState(() => readPortalTab());
   const [navMin, setNavMin] = useState(() => localStorage.getItem("mialys_nav_min") === "true");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [orderFiltersOpen, setOrderFiltersOpen] = useState(false);
+  const [catalogFiltersOpen, setCatalogFiltersOpen] = useState(false);
   const orderFilterWrapRef = useRef(null);
+  const catalogFilterWrapRef = useRef(null);
 
   useEffect(() => {
-    if (!orderFiltersOpen) return undefined;
+    if (!orderFiltersOpen && !catalogFiltersOpen) return undefined;
     function handleClickOutside(event) {
-      if (!orderFilterWrapRef.current?.contains(event.target)) {
+      if (orderFiltersOpen && !orderFilterWrapRef.current?.contains(event.target)) {
         setOrderFiltersOpen(false);
+      }
+      if (catalogFiltersOpen && !catalogFilterWrapRef.current?.contains(event.target)) {
+        setCatalogFiltersOpen(false);
       }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [orderFiltersOpen]);
+  }, [orderFiltersOpen, catalogFiltersOpen]);
 
   function goTab(tab) {
+    if (!PORTAL_TABS.includes(tab)) return;
     setActiveTab(tab);
     setMobileNavOpen(false);
+    localStorage.setItem(PORTAL_TAB_KEY, tab);
+    const params = new URLSearchParams();
+    params.set("admin", "true");
+    if (tab !== "dashboard") params.set("tab", tab);
+    window.history.replaceState(null, "", `/?${params.toString()}`);
   }
 
   function toggleNavMin() {
@@ -156,7 +202,12 @@ export default function PortalEmpresarial({ onBackToStore }) {
 
   // Notificaciones Toast
   const [toast, setToast] = useState("");
-  const [visitStats, setVisitStats] = useState(() => getVisitStats());
+  const [visitStats, setVisitStats] = useState(() => emptyVisitStats());
+  const [activityView, setActivityView] = useState("month");
+  const [activityCursor, setActivityCursor] = useState(() => new Date());
+  const [stockAlertOpen, setStockAlertOpen] = useState(false);
+  const [stockAlertHidden, setStockAlertHidden] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
 
   // -------------------------------------------------------------
   // ESTADOS DE PEDIDOS
@@ -205,7 +256,17 @@ export default function PortalEmpresarial({ onBackToStore }) {
       return [];
     }
   });
+  const [accounts, setAccounts] = useState([]);
+  const [accountSearch, setAccountSearch] = useState("");
+  const [accountBusyId, setAccountBusyId] = useState("");
+  const [editingAccount, setEditingAccount] = useState(null);
+  const [accountForm, setAccountForm] = useState({ name: "", email: "", phone: "", role: "customer" });
+  const [accountToDelete, setAccountToDelete] = useState(null);
+  const [editingContact, setEditingContact] = useState(null);
+  const operator = getPortalOperator();
+  const operatorIsSuper = isSuperAdmin(operator);
   const [contactSearch, setContactSearch] = useState("");
+  const [contactSourceFilter, setContactSourceFilter] = useState("todos");
   const [showContactModal, setShowContactModal] = useState(false);
   const [contactForm, setContactForm] = useState({
     name: "",
@@ -219,18 +280,18 @@ export default function PortalEmpresarial({ onBackToStore }) {
   // -------------------------------------------------------------
   // ESTADOS DE CUPONES Y CONFIGURACIÓN
   // -------------------------------------------------------------
-  const [coupons, setCoupons] = useState(() => {
-    try {
-      const saved = localStorage.getItem("mialys_custom_coupons");
-      return saved ? JSON.parse(saved) : Object.values(DEFAULT_COUPONS);
-    } catch {
-      return Object.values(DEFAULT_COUPONS);
-    }
-  });
-  const [newCouponCode, setNewCouponCode] = useState("");
+  const [coupons, setCoupons] = useState(() => loadCoupons());
   const [newCouponType, setNewCouponType] = useState("percent");
   const [newCouponVal, setNewCouponVal] = useState(10);
   const [newCouponDesc, setNewCouponDesc] = useState("");
+  const [couponError, setCouponError] = useState("");
+  const [editingCoupon, setEditingCoupon] = useState("");
+  const [copiedCode, setCopiedCode] = useState("");
+  const [couponFormOpen, setCouponFormOpen] = useState(false);
+  const [couponToDelete, setCouponToDelete] = useState("");
+  const [productToDelete, setProductToDelete] = useState(null);
+  const [payphoneForm, setPayphoneForm] = useState({ token: "", storeId: "" });
+  const [payphoneStatus, setPayphoneStatus] = useState({ configured: false, hasToken: false, hasStoreId: false });
 
   // Configuración general
   const [storeSettings, setStoreSettings] = useState(() => {
@@ -265,16 +326,40 @@ export default function PortalEmpresarial({ onBackToStore }) {
     }
   }, [isAuthenticated]);
 
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    async function refreshChatBadge() {
+      const list = await getWhatsAppConversations().catch(() => []);
+      setChatUnread((list || []).reduce((sum, convo) => sum + unreadCount(convo), 0));
+    }
+    refreshChatBadge();
+    const timer = window.setInterval(refreshChatBadge, 2500);
+    const stop = subscribeChats(refreshChatBadge);
+    return () => {
+      window.clearInterval(timer);
+      stop();
+    };
+  }, [isAuthenticated]);
+
   async function loadData() {
     setLoadingOrders(true);
     setLoadingProducts(true);
+    listAccounts(getPortalOperator()?.email)
+      .then((data) => setAccounts(data || []))
+      .catch(() => setAccounts([]));
     const [ordersData, productsData] = await Promise.all([
-      getOrders(),
-      getProducts(true),
+      getOrders().catch(() => []),
+      getProducts(true).catch(() => []),
     ]);
     setOrders(ordersData || []);
     setProducts(productsData || []);
-    setVisitStats(getVisitStats());
+    fetchVisitStats({ view: activityView })
+      .then((data) => setVisitStats(data))
+      .catch(() => setVisitStats(emptyVisitStats()));
+    try {
+      const status = await getPaymentStatus();
+      setPayphoneStatus(status);
+    } catch {}
     setLoadingOrders(false);
     setLoadingProducts(false);
   }
@@ -287,31 +372,9 @@ export default function PortalEmpresarial({ onBackToStore }) {
   // -------------------------------------------------------------
   // AUTENTICACIÓN
   // -------------------------------------------------------------
-  function handleLogin(e) {
-    e.preventDefault();
-    setAuthError("");
-    setAuthLoading(true);
-
-    setTimeout(() => {
-      const userClean = email.trim().toLowerCase();
-      if ((userClean === "admin@mialys.com" || userClean === "admin") && password.trim() === "admin123") {
-        setIsAuthenticated(true);
-        localStorage.setItem("mialys_auth", "true");
-        document.body.classList.add("is-admin");
-        setAuthLoading(false);
-        showToastMsg("¡Bienvenido al Portal Empresarial Mialys Skin!");
-      } else {
-        setAuthLoading(false);
-        setAuthError("Correo o contraseña incorrectos.");
-      }
-    }, 400);
-  }
-
   function handleLogout() {
-    setIsAuthenticated(false);
-    localStorage.removeItem("mialys_auth");
-    document.body.classList.remove("is-admin");
     setSelectedOrder(null);
+    onLogout?.();
   }
 
   // -------------------------------------------------------------
@@ -365,7 +428,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
     });
     if (apiResult.ok) {
       showToastMsg("Mensaje enviado al chat de la tienda");
-      setActiveTab("chat");
+      goTab("chat");
       return;
     }
     showToastMsg(apiResult.error || "No se pudo guardar el mensaje");
@@ -464,11 +527,17 @@ export default function PortalEmpresarial({ onBackToStore }) {
     showToastMsg("Cambio de producto guardado");
   }
 
-  async function handleDeleteProduct(prodId, prodName) {
-    if (!window.confirm(`¿Estás seguro de eliminar "${prodName}" del catálogo? Esta acción no se puede deshacer.`)) return;
-    const updated = await deleteProduct(prodId);
+  function handleDeleteProduct(prodId, prodName) {
+    setProductToDelete({ id: prodId, name: prodName });
+  }
+
+  async function confirmDeleteProduct() {
+    if (!productToDelete) return;
+    const { id, name } = productToDelete;
+    const updated = await deleteProduct(id);
     setProducts(updated);
-    showToastMsg(`Producto "${prodName}" eliminado definitivamente`);
+    setProductToDelete(null);
+    showToastMsg(`Producto "${name}" eliminado definitivamente`);
   }
 
   function handleOpenCreateProduct() {
@@ -541,68 +610,116 @@ export default function PortalEmpresarial({ onBackToStore }) {
   // -------------------------------------------------------------
   // ACCIONES DE CUPONES
   // -------------------------------------------------------------
+  function persistCoupons(nextList) {
+    const saved = saveCoupons(nextList);
+    setCoupons(saved);
+    return saved;
+  }
+
+  function resetCouponForm() {
+    setEditingCoupon("");
+    setNewCouponType("percent");
+    setNewCouponVal(10);
+    setNewCouponDesc("");
+    setCouponError("");
+    setCouponFormOpen(false);
+  }
+
+  function openCreateCoupon() {
+    setEditingCoupon("");
+    setNewCouponType("percent");
+    setNewCouponVal(10);
+    setNewCouponDesc("");
+    setCouponError("");
+    setCouponFormOpen(true);
+  }
+
+  function uniqueCouponCode() {
+    const used = new Set(coupons.map((c) => c.code));
+    let code = generateCouponCode();
+    while (used.has(code)) code = generateCouponCode();
+    return code;
+  }
+
   function handleAddCoupon(e) {
     e.preventDefault();
-    const codeClean = newCouponCode.trim().toUpperCase();
-    if (!codeClean) return;
-
-    const exists = coupons.some((c) => c.code === codeClean);
-    if (exists) {
-      alert("Ya existe un cupón con ese código");
+    const codeClean = editingCoupon || uniqueCouponCode();
+    if (newCouponType !== "free_shipping" && Number(newCouponVal) <= 0) {
+      setCouponError("Indica un valor de descuento mayor a 0.");
       return;
     }
 
-    const newC = {
+    const payload = {
       code: codeClean,
       type: newCouponType,
-      value: Number(newCouponVal),
-      description: newCouponDesc.trim() || `Descuento ${codeClean}`,
+      value: newCouponType === "free_shipping" ? 0 : Number(newCouponVal),
+      description:
+        newCouponDesc.trim() ||
+        (newCouponType === "percent"
+          ? `${newCouponVal}% de descuento`
+          : newCouponType === "fixed"
+          ? `$${Number(newCouponVal).toFixed(2)} de descuento`
+          : "Envío gratis"),
       minSubtotal: 0,
       active: true,
     };
 
-    const nextList = [...coupons, newC];
-    setCoupons(nextList);
-    localStorage.setItem("mialys_custom_coupons", JSON.stringify(nextList));
+    const nextList = editingCoupon
+      ? coupons.map((c) => (c.code === editingCoupon ? { ...c, ...payload } : c))
+      : [...coupons, payload];
+
+    persistCoupons(nextList);
     try {
       fetch("/api/coupons", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newC),
+        body: JSON.stringify(payload),
       });
     } catch {}
-    setNewCouponCode("");
-    setNewCouponDesc("");
-    showToastMsg(`Cupón ${codeClean} creado con éxito`);
+    showToastMsg(editingCoupon ? `Cupón ${codeClean} actualizado` : `Cupón ${codeClean} creado`);
+    resetCouponForm();
+  }
+
+  function handleEditCoupon(coupon) {
+    setEditingCoupon(coupon.code);
+    setNewCouponType(coupon.type || "percent");
+    setNewCouponVal(coupon.value || 10);
+    setNewCouponDesc(coupon.description || "");
+    setCouponError("");
+    setCouponFormOpen(true);
   }
 
   function handleToggleCoupon(code) {
     const nextList = coupons.map((c) =>
-      c.code === code ? { ...c, active: c.active === false ? true : false } : c
+      c.code === code ? { ...c, active: c.active === false } : c
     );
-    setCoupons(nextList);
-    localStorage.setItem("mialys_custom_coupons", JSON.stringify(nextList));
-    const target = nextList.find((c) => c.code === code);
-    if (target) {
-      try {
-        fetch("/api/coupons", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(target),
-        });
-      } catch {}
-    }
+    persistCoupons(nextList);
     showToastMsg("Estado de cupón actualizado");
   }
 
   function handleDeleteCoupon(code) {
-    const nextList = coupons.filter((c) => c.code !== code);
-    setCoupons(nextList);
-    localStorage.setItem("mialys_custom_coupons", JSON.stringify(nextList));
+    setCouponToDelete(code);
+  }
+
+  function confirmDeleteCoupon() {
+    const code = couponToDelete;
+    if (!code) return;
+    persistCoupons(coupons.filter((c) => c.code !== code));
+    if (editingCoupon === code) resetCouponForm();
     try {
       fetch(`/api/coupons/${code}`, { method: "DELETE" });
     } catch {}
+    setCouponToDelete("");
     showToastMsg(`Cupón ${code} eliminado`);
+  }
+
+  async function handleCopyCoupon(code) {
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {}
+    setCopiedCode(code);
+    window.setTimeout(() => setCopiedCode(""), 1600);
+    showToastMsg(`Código ${code} copiado`);
   }
 
   // -------------------------------------------------------------
@@ -619,6 +736,18 @@ export default function PortalEmpresarial({ onBackToStore }) {
       });
     } catch {}
     showToastMsg("Configuración de tienda guardada");
+  }
+
+  async function handleSavePayphone(e) {
+    e.preventDefault();
+    const result = await savePayphoneCredentials(payphoneForm);
+    if (!result.ok) {
+      showToastMsg(result.error || "No se pudo conectar PayPhone");
+      return;
+    }
+    setPayphoneStatus({ configured: true, hasToken: true, hasStoreId: true });
+    setPayphoneForm({ token: "", storeId: "" });
+    showToastMsg("PayPhone conectado. Ya puedes probar el pago con tarjeta.");
   }
 
   // -------------------------------------------------------------
@@ -672,21 +801,6 @@ export default function PortalEmpresarial({ onBackToStore }) {
     const topProduct = topProducts[0] || { name: "Aún sin ventas", qty: 0, revenue: 0 };
     const maxTopQty = topProducts[0]?.qty || 1;
 
-    const last7Orders = (visitStats.last7 || []).map((day) => {
-      const dayDate = new Date(day.date);
-      const count = orders.filter((o) => {
-        if (!o.created_at || o.status === "Cancelado") return false;
-        const d = new Date(o.created_at);
-        return (
-          d.getFullYear() === dayDate.getFullYear() &&
-          d.getMonth() === dayDate.getMonth() &&
-          d.getDate() === dayDate.getDate()
-        );
-      }).length;
-      return { ...day, orders: count };
-    });
-    const maxWeek = Math.max(1, ...last7Orders.map((d) => Math.max(d.visits || 0, d.orders || 0)));
-
     const visitsMonth = visitStats.monthCount || 0;
     const conversion = visitsMonth > 0 ? (monthlyPurchases.length / visitsMonth) * 100 : 0;
     const uniqueCustomers = new Set(
@@ -694,8 +808,14 @@ export default function PortalEmpresarial({ onBackToStore }) {
     ).size;
 
     const inStockCount = products.filter((p) => (p.stock ?? 10) > 0 && !p.paused).length;
-    const lowStockCount = products.filter((p) => (p.stock ?? 10) > 0 && (p.stock ?? 10) <= 3).length;
-    const outOfStockCount = products.filter((p) => (p.stock ?? 10) === 0).length;
+    const lowStockItems = products
+      .filter((p) => (p.stock ?? 10) > 0 && (p.stock ?? 10) <= 3)
+      .sort((a, b) => (a.stock ?? 10) - (b.stock ?? 10));
+    const outOfStockItems = products
+      .filter((p) => (p.stock ?? 10) === 0)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), "es"));
+    const lowStockCount = lowStockItems.length;
+    const outOfStockCount = outOfStockItems.length;
     const featuredCount = products.filter((p) => Boolean(p.featured)).length;
     const pausedCount = products.filter((p) => Boolean(p.paused)).length;
 
@@ -723,18 +843,119 @@ export default function PortalEmpresarial({ onBackToStore }) {
       topProduct,
       topProducts,
       maxTopQty,
-      last7Orders,
-      maxWeek,
+      visitsYear: visitStats.yearCount || 0,
       totalProducts: products.length,
       inStockCount,
+      lowStockItems,
+      outOfStockItems,
       lowStockCount,
       outOfStockCount,
       featuredCount,
       pausedCount,
       slaWarnCount: orders.filter((o) => orderSlaLevel(o) === "warn").length,
       slaDangerCount: orders.filter((o) => orderSlaLevel(o) === "danger").length,
+      accountsCount: accounts.length,
+      staffCount: accounts.filter((user) => user.role === "admin" || user.role === "super_admin").length,
+      googleCount: accounts.filter((user) => user.googleId).length,
     };
-  }, [orders, products, visitStats]);
+  }, [orders, products, visitStats, accounts]);
+
+  const activitySeries = useMemo(() => {
+    const buckets = buildActivityBuckets(activityView, activityCursor);
+    const nowParts = tzParts(new Date());
+    const cursorParts = tzParts(activityCursor);
+    const sameYear = nowParts && cursorParts && nowParts.year === cursorParts.year;
+    const sameMonth = sameYear && nowParts.month === cursorParts.month;
+    const sameDay = sameMonth && nowParts.day === cursorParts.day;
+    const visibleBuckets = buckets.filter((bucket) => {
+      if (activityView === "day" && sameDay) return Number(bucket.label) <= Number(nowParts.hour);
+      if (activityView === "month" && sameMonth) return Number(bucket.label) <= Number(nowParts.day);
+      if (activityView === "year" && sameYear) return Number(bucket.label) <= Number(nowParts.month);
+      return true;
+    });
+    const points = visibleBuckets.map((bucket) => {
+      let ordersCount = 0;
+      let units = 0;
+      let revenue = 0;
+      orders.forEach((order) => {
+        if (!order.created_at || order.status === "Cancelado") return;
+        const key =
+          activityView === "day"
+            ? hourKeyFrom(order.created_at)
+            : activityView === "year"
+            ? monthKeyFrom(order.created_at)
+            : dayKeyFrom(order.created_at);
+        if (key !== bucket.key) return;
+        ordersCount += 1;
+        revenue += Number(order.total || 0);
+        units += (order.items || []).reduce((sum, item) => sum + Number(item.qty || 1), 0);
+      });
+      let label = bucket.label;
+      let sub = bucket.sub;
+      if (activityView === "year") {
+        label = MONTH_SHORT[Number(bucket.label) - 1] || bucket.label;
+        sub = String(tzParts(activityCursor)?.year || "");
+      } else if (activityView === "month") {
+        sub = new Date(`${bucket.key}T12:00:00`).toLocaleDateString("es-EC", { weekday: "short" }).replace(".", "");
+      } else {
+        sub = "h";
+      }
+      return {
+        ...bucket,
+        label,
+        sub,
+        visits: visitsForBucket(visitStats, bucket.key, activityView),
+        orders: ordersCount,
+        units,
+        revenue,
+      };
+    });
+    const max = Math.max(1, ...points.map((point) => Math.max(point.visits, point.orders)));
+    const visitsTotal = points.reduce((sum, point) => sum + point.visits, 0);
+    const ordersTotal = points.reduce((sum, point) => sum + point.orders, 0);
+    return { points, max, visitsTotal, ordersTotal };
+  }, [orders, visitStats, activityView, activityCursor]);
+
+  function activityPeriodLabel() {
+    const parts = tzParts(activityCursor);
+    if (!parts) return "";
+    if (activityView === "day") {
+      return new Date(`${parts.year}-${parts.month}-${parts.day}T12:00:00`).toLocaleDateString("es-EC", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    }
+    if (activityView === "year") return parts.year;
+    return new Date(`${parts.year}-${parts.month}-01T12:00:00`).toLocaleDateString("es-EC", {
+      month: "long",
+      year: "numeric",
+    });
+  }
+
+  function isCurrentActivityPeriod() {
+    const current = tzParts(activityCursor);
+    const now = tzParts(new Date());
+    if (!current || !now) return true;
+    if (activityView === "day") {
+      return current.year === now.year && current.month === now.month && current.day === now.day;
+    }
+    if (activityView === "year") return current.year === now.year;
+    return current.year === now.year && current.month === now.month;
+  }
+
+  function shiftActivity(delta) {
+    const next = new Date(activityCursor);
+    if (activityView === "day") next.setDate(next.getDate() + delta);
+    else if (activityView === "year") next.setFullYear(next.getFullYear() + delta);
+    else next.setMonth(next.getMonth() + delta);
+    if (next > new Date()) {
+      setActivityCursor(new Date());
+      return;
+    }
+    setActivityCursor(next);
+  }
 
   // Filtro de pedidos
   const filteredOrders = useMemo(() => {
@@ -791,102 +1012,291 @@ export default function PortalEmpresarial({ onBackToStore }) {
   const contactsList = useMemo(() => {
     const map = new Map();
 
-    // 1. Extraer clientes de pedidos
-    orders.forEach((o) => {
-      const rawPhone = (o.customer_phone || "").trim();
-      const normPhone = rawPhone.replace(/\D/g, "");
-      const key = normPhone || (o.customer_name || "").trim().toLowerCase();
-      if (!key) return;
-
+    function upsert(entry, extra = {}) {
+      const phoneKey = String(entry.phone || "").replace(/\D/g, "");
+      const emailKey = String(entry.email || "").trim().toLowerCase();
+      const nameKey = String(entry.name || "").trim().toLowerCase();
+      const existingKey =
+        (phoneKey && [...map.keys()].find((k) => k === `p:${phoneKey}` || map.get(k).phone?.replace(/\D/g, "") === phoneKey)) ||
+        (emailKey && emailKey !== "—" && [...map.keys()].find((k) => k === `e:${emailKey}` || String(map.get(k).email || "").toLowerCase() === emailKey)) ||
+        "";
+      const key = existingKey || (phoneKey ? `p:${phoneKey}` : emailKey && emailKey !== "—" ? `e:${emailKey}` : `n:${nameKey || entry.id}`);
       if (!map.has(key)) {
         map.set(key, {
-          id: `order-contact-${key}`,
-          name: o.customer_name || "Cliente Sin Nombre",
-          phone: rawPhone || "Sin teléfono",
-          email: o.customer_email || "—",
-          address: o.customer_address || "—",
-          ordersCount: 1,
-          totalSpent: Number(o.total || 0),
-          lastOrderDate: o.created_at ? new Date(o.created_at).toLocaleDateString("es-EC") : "Hoy",
-          isCustom: false,
-        });
-      } else {
-        const item = map.get(key);
-        item.ordersCount += 1;
-        item.totalSpent += Number(o.total || 0);
-        if (o.customer_email && item.email === "—") item.email = o.customer_email;
-        if (o.customer_address && item.address === "—") item.address = o.customer_address;
-      }
-    });
-
-    // 2. Extraer contactos creados manualmente
-    customContacts.forEach((c) => {
-      const normPhone = (c.phone || "").replace(/\D/g, "");
-      const key = normPhone || (c.name || "").trim().toLowerCase();
-      if (map.has(key)) {
-        const item = map.get(key);
-        item.name = c.name || item.name;
-        item.phone = c.phone || item.phone;
-        item.email = c.email || item.email;
-        item.address = c.address || item.address;
-        item.notes = c.notes || "";
-        item.isCustom = true;
-      } else {
-        map.set(key, {
-          id: c.id || `custom-${Date.now()}-${Math.random()}`,
-          name: c.name || "Contacto",
-          phone: c.phone || "Sin teléfono",
-          email: c.email || "—",
-          address: c.address || "—",
+          id: entry.id,
+          name: entry.name || "Cliente",
+          phone: entry.phone || "Sin teléfono",
+          email: entry.email || "—",
+          picture: entry.picture || "",
+          address: entry.address || "—",
           ordersCount: 0,
           totalSpent: 0,
-          lastOrderDate: "Manual",
-          notes: c.notes || "",
-          isCustom: true,
+          lastOrderDate: extra.lastOrderDate || "—",
+          notes: extra.notes || "",
+          isCustom: Boolean(extra.isCustom),
+          isRegistered: Boolean(extra.isRegistered),
+          source: extra.source || "pedido",
+          role: extra.role || "",
         });
       }
+      const item = map.get(key);
+      if (entry.name && item.name === "Cliente") item.name = entry.name;
+      if (entry.name && extra.isRegistered) item.name = entry.name;
+      if (entry.phone && item.phone === "Sin teléfono") item.phone = entry.phone;
+      if (entry.email && (item.email === "—" || !item.email)) item.email = entry.email;
+      if (entry.picture) item.picture = entry.picture;
+      if (entry.address && (item.address === "—" || !item.address)) item.address = entry.address;
+      if (extra.notes) item.notes = extra.notes;
+      if (extra.isCustom) item.isCustom = true;
+      if (extra.isRegistered) {
+        item.isRegistered = true;
+        item.id = entry.id;
+      }
+      if (extra.source === "registrado" || (item.source !== "registrado" && extra.source)) {
+        if (extra.isRegistered) item.source = "registrado";
+        else if (item.source !== "registrado") item.source = extra.source;
+      }
+      if (extra.role) item.role = extra.role;
+      if (extra.addOrder) {
+        item.ordersCount += 1;
+        item.totalSpent += Number(extra.total || 0);
+        item.lastOrderDate = extra.lastOrderDate || item.lastOrderDate;
+      }
+      return item;
+    }
+
+    orders.forEach((o) => {
+      upsert(
+        {
+          id: `order-contact-${o.id}`,
+          name: o.customer_name,
+          phone: o.customer_phone,
+          email: o.customer_email,
+          address: o.customer_address,
+        },
+        {
+          source: "pedido",
+          addOrder: true,
+          total: o.total,
+          lastOrderDate: o.created_at ? new Date(o.created_at).toLocaleDateString("es-EC") : "Hoy",
+        }
+      );
     });
 
-    return Array.from(map.values());
-  }, [orders, customContacts]);
+    accounts.forEach((user) => {
+      upsert(
+        {
+          id: user.id,
+          name: user.name,
+          phone: user.phone,
+          email: user.email,
+          picture: user.picture,
+        },
+        {
+          source: "registrado",
+          isRegistered: true,
+          role: user.role,
+          lastOrderDate: user.createdAt ? new Date(user.createdAt).toLocaleDateString("es-EC") : "Cuenta",
+        }
+      );
+    });
+
+    customContacts.forEach((c) => {
+      upsert(
+        {
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          email: c.email,
+          address: c.address,
+        },
+        {
+          source: "manual",
+          isCustom: true,
+          notes: c.notes || "",
+          lastOrderDate: "Manual",
+        }
+      );
+    });
+
+    return Array.from(map.values()).sort((a, b) => String(a.name).localeCompare(String(b.name), "es"));
+  }, [orders, customContacts, accounts]);
 
   // Filtrado de contactos
   const filteredContacts = useMemo(() => {
-    if (!contactSearch.trim()) return contactsList;
-    const q = contactSearch.toLowerCase();
-    return contactsList.filter(
-      (c) =>
+    return contactsList.filter((c) => {
+      if (contactSourceFilter === "registrado" && !c.isRegistered) return false;
+      if (contactSourceFilter === "pedido" && !(c.ordersCount > 0)) return false;
+      if (contactSourceFilter === "manual" && !c.isCustom) return false;
+      if (!contactSearch.trim()) return true;
+      const q = contactSearch.toLowerCase();
+      return (
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
         c.email.toLowerCase().includes(q) ||
         c.address.toLowerCase().includes(q)
-    );
-  }, [contactsList, contactSearch]);
+      );
+    });
+  }, [contactsList, contactSearch, contactSourceFilter]);
 
-  function handleSaveContactForm(e) {
+  const filteredAccounts = useMemo(() => {
+    const q = accountSearch.trim().toLowerCase();
+    return accounts.filter((user) => {
+      if (!q) return true;
+      return (
+        String(user.name || "").toLowerCase().includes(q) ||
+        String(user.email || "").toLowerCase().includes(q) ||
+        String(user.phone || "").toLowerCase().includes(q) ||
+        String(user.role || "").toLowerCase().includes(q)
+      );
+    });
+  }, [accounts, accountSearch]);
+
+  async function handleSaveContactForm(e) {
     e.preventDefault();
-    if (!contactForm.name.trim() || !contactForm.phone.trim()) {
+    if (!contactForm.name.trim() || (!editingContact?.isRegistered && !contactForm.phone.trim())) {
       showToastMsg("Nombre y teléfono son obligatorios");
       return;
     }
 
-    const newContact = {
-      id: `custom-${Date.now()}`,
+    const payload = {
       name: contactForm.name.trim(),
       phone: contactForm.phone.trim(),
       email: contactForm.email.trim() || "—",
       address: contactForm.address.trim() || (contactForm.city.trim() || "—"),
       city: contactForm.city.trim(),
       notes: contactForm.notes.trim(),
-      createdAt: new Date().toISOString(),
     };
 
-    const updated = [newContact, ...customContacts];
+    if (editingContact?.isRegistered && operatorIsSuper) {
+      const result = await saveAccount({
+        actorEmail: operator?.email,
+        userId: editingContact.id,
+        name: payload.name,
+        email: payload.email === "—" ? "" : payload.email,
+        phone: payload.phone,
+      });
+      if (!result.ok) {
+        showToastMsg(result.error);
+        return;
+      }
+      setAccounts((current) =>
+        current.map((entry) => (entry.id === editingContact.id ? { ...entry, ...result.user, googleId: entry.googleId } : entry))
+      );
+      showToastMsg("Cuenta corregida");
+    } else if (editingContact) {
+      const updated = customContacts.map((c) =>
+        c.id === editingContact.id || (c.email && c.email === editingContact.email)
+          ? { ...c, ...payload }
+          : c
+      );
+      const exists = customContacts.some(
+        (c) => c.id === editingContact.id || (c.email && c.email === editingContact.email)
+      );
+      const next = exists ? updated : [{ id: editingContact.id || `custom-${Date.now()}`, ...payload, createdAt: new Date().toISOString() }, ...customContacts];
+      setCustomContacts(next);
+      localStorage.setItem("mialys_custom_contacts", JSON.stringify(next));
+      showToastMsg("Contacto actualizado");
+    } else {
+      const newContact = {
+        id: `custom-${Date.now()}`,
+        ...payload,
+        createdAt: new Date().toISOString(),
+      };
+      const updated = [newContact, ...customContacts];
+      setCustomContacts(updated);
+      localStorage.setItem("mialys_custom_contacts", JSON.stringify(updated));
+      showToastMsg("Contacto guardado en el directorio");
+    }
+
+    setShowContactModal(false);
+    setEditingContact(null);
+    setContactForm({ name: "", phone: "", email: "", city: "", address: "", notes: "" });
+  }
+
+  function handleDeleteCustomContact(contact) {
+    const phone = String(contact.phone || "").replace(/\D/g, "");
+    const email = String(contact.email || "").trim().toLowerCase();
+    const updated = customContacts.filter((c) => {
+      if (c.id && contact.id && c.id === contact.id) return false;
+      const samePhone = phone && String(c.phone || "").replace(/\D/g, "") === phone;
+      const sameEmail = email && email !== "—" && String(c.email || "").trim().toLowerCase() === email;
+      return !(samePhone || sameEmail);
+    });
     setCustomContacts(updated);
     localStorage.setItem("mialys_custom_contacts", JSON.stringify(updated));
-    showToastMsg("Contacto guardado en el directorio");
-    setShowContactModal(false);
-    setContactForm({ name: "", phone: "", email: "", city: "", address: "", notes: "" });
+    showToastMsg("Contacto manual eliminado");
+  }
+
+  function openContactOrders(contact) {
+    setOrderSearch(contact.phone && contact.phone !== "Sin teléfono" ? contact.phone : contact.name);
+    setOrderFilter("todos");
+    goTab("orders");
+  }
+
+  function openEditAccount(user) {
+    setEditingAccount(user);
+    setAccountForm({
+      name: user.name || "",
+      email: user.email || "",
+      phone: user.phone || "",
+      role: user.role || "customer",
+    });
+  }
+
+  async function handleSaveAccountForm(e) {
+    e.preventDefault();
+    if (!editingAccount) return;
+    setAccountBusyId(editingAccount.id);
+    const result = await saveAccount({
+      actorEmail: operator?.email,
+      userId: editingAccount.id,
+      name: accountForm.name,
+      email: accountForm.email,
+      phone: accountForm.phone,
+      role: accountForm.role,
+    });
+    setAccountBusyId("");
+    if (!result.ok) {
+      showToastMsg(result.error);
+      return;
+    }
+    setAccounts((current) =>
+      current.map((entry) =>
+        entry.id === editingAccount.id ? { ...entry, ...result.user, googleId: entry.googleId } : entry
+      )
+    );
+    setEditingAccount(null);
+    showToastMsg("Cuenta actualizada");
+  }
+
+  async function handleDeleteAccountConfirm() {
+    const user = accountToDelete;
+    if (!user) return;
+    setAccountBusyId(user.id);
+    const result = await deleteAccount({ actorEmail: operator?.email, userId: user.id });
+    setAccountBusyId("");
+    if (!result.ok) {
+      showToastMsg(result.error);
+      setAccountToDelete(null);
+      return;
+    }
+    setAccounts((current) => current.filter((entry) => entry.id !== user.id));
+    setAccountToDelete(null);
+    showToastMsg("Cuenta eliminada");
+  }
+
+  function openEditContact(contact) {
+    setEditingContact(contact);
+    setContactForm({
+      name: contact.name || "",
+      phone: contact.phone === "Sin teléfono" ? "" : contact.phone || "",
+      email: contact.email === "—" ? "" : contact.email || "",
+      city: contact.city || "",
+      address: contact.address === "—" ? "" : contact.address || "",
+      notes: contact.notes || "",
+    });
+    setShowContactModal(true);
   }
 
   function exportContactsToCSV() {
@@ -943,69 +1353,15 @@ export default function PortalEmpresarial({ onBackToStore }) {
     sendWhatsAppMessage({ to: clean, text, name: c.name, source: "contactos" }).then((result) => {
       if (result.ok) {
         showToastMsg("Mensaje enviado al chat de la tienda");
-        setActiveTab("chat");
+        goTab("chat");
         return;
       }
       showToastMsg(result.error || "No se pudo abrir el chat");
     });
   }
 
-  // -------------------------------------------------------------
-  // VISTA 1: LOGIN COMPLETO
-  // -------------------------------------------------------------
-  if (!isAuthenticated) {
-    return (
-      <div className="portal-login-screen">
-        <div className="portal-login-box">
-          <div className="portal-brand-head">
-            <h1 className="portal-brand-title">Mialys Skin</h1>
-            <p className="portal-brand-sub">Portal Empresarial y Logística Integral</p>
-          </div>
+  if (!isAuthenticated) return null;
 
-          <form onSubmit={handleLogin} className="portal-login-form">
-            {authError && <div className="portal-alert-error">{authError}</div>}
-
-            <div className="portal-field">
-              <label>Correo Electrónico Empresarial</label>
-              <input
-                type="text"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@mialys.com"
-                required
-              />
-            </div>
-
-            <div className="portal-field">
-              <label>Contraseña Maestra</label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                required
-              />
-            </div>
-
-            <button type="submit" className="portal-btn-primary" disabled={authLoading}>
-              {authLoading ? "Verificando credenciales..." : "Ingresar al Portal Empresarial →"}
-            </button>
-          </form>
-
-          <div className="portal-login-foot">
-            <button type="button" className="portal-btn-back-store" onClick={onBackToStore}>
-              ← Volver a la Tienda Pública
-            </button>
-            <small>Sistema de administración interna Mialys Skin v2.4</small>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // -------------------------------------------------------------
-  // VISTA 2: PORTAL EMPRESARIAL COMPLETO
-  // -------------------------------------------------------------
   return (
     <div className={`portal-layout${navMin ? " is-nav-min" : ""}${mobileNavOpen ? " is-mobile-nav" : ""}`}>
       {mobileNavOpen && (
@@ -1066,6 +1422,17 @@ export default function PortalEmpresarial({ onBackToStore }) {
           >
             <span className="nav-icon"><UsersIcon size={18} /></span>
             <span className="nav-label">Contactos</span>
+            {contactsList.length > 0 && <span className="nav-dot">{contactsList.length}</span>}
+          </button>
+
+          <button
+            type="button"
+            className={activeTab === "users" ? "nav-item is-active" : "nav-item"}
+            title="Cuentas y roles"
+            onClick={() => goTab("users")}
+          >
+            <span className="nav-icon"><UserIcon size={18} /></span>
+            <span className="nav-label">Cuentas y roles</span>
           </button>
 
           <button
@@ -1076,6 +1443,17 @@ export default function PortalEmpresarial({ onBackToStore }) {
           >
             <span className="nav-icon"><WhatsAppIcon size={18} /></span>
             <span className="nav-label">Chat</span>
+            {chatUnread > 0 && <span className="nav-dot is-chat">{chatUnread}</span>}
+          </button>
+
+          <button
+            type="button"
+            className={activeTab === "scripts" ? "nav-item is-active" : "nav-item"}
+            title="Chats preprogramados"
+            onClick={() => goTab("scripts")}
+          >
+            <span className="nav-icon"><ChatScriptsIcon size={18} /></span>
+            <span className="nav-label">Chats preprogramados</span>
           </button>
 
           <button
@@ -1110,26 +1488,13 @@ export default function PortalEmpresarial({ onBackToStore }) {
         </nav>
 
         <div className="sidebar-footer">
-          <button
-            type="button"
-            className="sidebar-icon-btn"
-            title="Ver tienda pública"
-            aria-label="Ver tienda pública"
-            onClick={onBackToStore}
-          >
-            <StoreIcon size={18} />
+          <button type="button" className="sidebar-foot-btn" onClick={onBackToStore}>
+            <StoreIcon size={20} />
+            <span>Tienda</span>
           </button>
-          <button
-            type="button"
-            className="sidebar-icon-btn"
-            title="Actualizar datos"
-            aria-label="Actualizar datos"
-            onClick={loadData}
-          >
-            <RefreshIcon size={18} />
-          </button>
-          <button type="button" className="sidebar-icon-btn" title="Cerrar sesión" aria-label="Cerrar sesión" onClick={handleLogout}>
-            <LogoutIcon size={16} />
+          <button type="button" className="sidebar-foot-btn" onClick={handleLogout}>
+            <LogoutIcon size={20} />
+            <span>Salir</span>
           </button>
         </div>
       </aside>
@@ -1153,12 +1518,20 @@ export default function PortalEmpresarial({ onBackToStore }) {
               {activeTab === "dashboard" && "Panel General y Métricas"}
               {activeTab === "orders" && "Gestión de Pedidos y Envíos"}
               {activeTab === "contacts" && "Directorio de Contactos"}
+              {activeTab === "users" && "Cuentas, clientes y roles"}
               {activeTab === "chat" && "Chat"}
+              {activeTab === "scripts" && "Chats preprogramados"}
               {activeTab === "catalog" && "Inventario, Catálogo y Portada Principal"}
               {activeTab === "coupons" && "Cupones y Descuentos"}
               {activeTab === "settings" && "Configuración de Tienda y Envíos"}
             </span>
           </div>
+          {operator && (
+            <div className="topbar-operator">
+              <strong>{operator.name}</strong>
+              <span>{staffRoleLabel(operator) || "administración"}</span>
+            </div>
+          )}
         </header>
 
         {/* PESTAÑA 1: DASHBOARD GENERAL */}
@@ -1172,8 +1545,14 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 </p>
               </div>
               <div className="view-header-btns">
-                <button type="button" className="btn-action-primary" onClick={handleOpenCreateProduct}>
-                  <PlusIcon size={14} /> Nuevo Producto
+                <button
+                  type="button"
+                  className="btn-export-icon"
+                  onClick={handleOpenCreateProduct}
+                  title="Nuevo producto"
+                  aria-label="Nuevo producto"
+                >
+                  <PlusIcon size={18} />
                 </button>
                 <button
                   type="button"
@@ -1186,6 +1565,94 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 </button>
               </div>
             </div>
+
+            {(metrics.lowStockCount > 0 || metrics.outOfStockCount > 0) && !stockAlertHidden ? (
+              <div className={`dash-stock-alert ${stockAlertOpen ? "is-open" : ""}`} role="status">
+                <div className="dash-stock-alert-head">
+                  <span className="dash-stock-alert-icon" aria-hidden="true">
+                    <AlertTriangleIcon size={20} />
+                  </span>
+                  <div className="dash-stock-alert-copy">
+                    <strong>Atención: inventario bajo</strong>
+                    <p>
+                      {metrics.outOfStockCount > 0 && (
+                        <>
+                          <b>{metrics.outOfStockCount}</b> agotado{metrics.outOfStockCount === 1 ? "" : "s"}
+                        </>
+                      )}
+                      {metrics.outOfStockCount > 0 && metrics.lowStockCount > 0 && " · "}
+                      {metrics.lowStockCount > 0 && (
+                        <>
+                          <b>{metrics.lowStockCount}</b> con 3 unidades o menos
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <div className="dash-stock-alert-actions">
+                    <button
+                      type="button"
+                      className="dash-stock-toggle"
+                      aria-expanded={stockAlertOpen}
+                      onClick={() => setStockAlertOpen((open) => !open)}
+                    >
+                      {stockAlertOpen ? "Ocultar detalle" : "Ver alerta"}
+                      <ChevronDownIcon size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="dash-stock-close"
+                      onClick={() => {
+                        setStockAlertOpen(false);
+                        setStockAlertHidden(true);
+                      }}
+                      aria-label="Cerrar alerta"
+                      title="Cerrar alerta"
+                    >
+                      <CloseIcon size={16} />
+                    </button>
+                  </div>
+                </div>
+                {stockAlertOpen && (
+                  <div className="dash-stock-alert-body">
+                    <p className="dash-stock-explain">
+                      Estos productos están agotados o por debajo de 3 unidades. Revisa el inventario y repon lo que falte
+                      para no perder ventas.
+                    </p>
+                    <ul className="dash-stock-alert-list">
+                      {metrics.outOfStockItems.map((p) => (
+                        <li key={`out-${p.id}`}>
+                          <span className="dash-stock-name">{p.name}</span>
+                          {p.variant ? <em>{p.variant}</em> : null}
+                          <span className="dash-stock-badge is-out">Agotado</span>
+                        </li>
+                      ))}
+                      {metrics.lowStockItems.map((p) => (
+                        <li key={`low-${p.id}`}>
+                          <span className="dash-stock-name">{p.name}</span>
+                          {p.variant ? <em>{p.variant}</em> : null}
+                          <span className="dash-stock-badge is-low">{p.stock} u.</span>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      className="dash-stock-alert-btn"
+                      onClick={() => {
+                        setStockStatusFilter(metrics.outOfStockCount > 0 ? "out_of_stock" : "low_stock");
+                        goTab("catalog");
+                      }}
+                    >
+                      Ir al inventario
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : metrics.lowStockCount === 0 && metrics.outOfStockCount === 0 ? (
+              <div className="dash-stock-ok" role="status">
+                <strong>Inventario en orden.</strong>
+                <span> Ningún producto está agotado ni por debajo de 3 unidades.</span>
+              </div>
+            ) : null}
 
             <div className="kpi-grid kpi-grid-exec">
               <div className="kpi-card kpi-sales">
@@ -1202,7 +1669,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 <div className="kpi-data">
                   <span className="kpi-label">Visitas a la página</span>
                   <strong className="kpi-value">{metrics.visitsMonth}</strong>
-                  <span className="kpi-sub">{metrics.visitsToday} visitas hoy</span>
+                  <span className="kpi-sub">{metrics.visitsToday} hoy · {metrics.visitsYear} este año</span>
                 </div>
               </div>
 
@@ -1225,13 +1692,40 @@ export default function PortalEmpresarial({ onBackToStore }) {
                   </span>
                 </div>
               </div>
+
+              <button type="button" className="kpi-card kpi-accounts" onClick={() => goTab("users")}>
+                <div className="kpi-icon-wrap"><UsersIcon size={22} /></div>
+                <div className="kpi-data">
+                  <span className="kpi-label">Cuentas registradas</span>
+                  <strong className="kpi-value">{metrics.accountsCount}</strong>
+                  <span className="kpi-sub">{metrics.staffCount} del equipo · {metrics.googleCount} con Google</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`kpi-card kpi-stock ${metrics.lowStockCount + metrics.outOfStockCount > 0 ? "is-alert" : ""}`}
+                onClick={() => {
+                  setStockStatusFilter(metrics.outOfStockCount > 0 ? "out_of_stock" : metrics.lowStockCount > 0 ? "low_stock" : "todos");
+                  goTab("catalog");
+                }}
+              >
+                <div className="kpi-icon-wrap"><BagIcon size={22} /></div>
+                <div className="kpi-data">
+                  <span className="kpi-label">Stock bajo / agotado</span>
+                  <strong className="kpi-value">{metrics.lowStockCount + metrics.outOfStockCount}</strong>
+                  <span className="kpi-sub">
+                    {metrics.outOfStockCount} agotados · {metrics.lowStockCount} con poco stock
+                  </span>
+                </div>
+              </button>
             </div>
 
             <div className="exec-split">
               <div className="portal-section-card">
                 <div className="section-card-head">
                   <h3>Pendientes y flujo de pedidos</h3>
-                  <button type="button" className="btn-link" onClick={() => setActiveTab("orders")}>
+                  <button type="button" className="btn-link" onClick={() => goTab("orders")}>
                     Abrir logística →
                   </button>
                 </div>
@@ -1241,7 +1735,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     className="pipeline-row"
                     onClick={() => {
                       setOrderFilter("Pendiente de pago");
-                      setActiveTab("orders");
+                      goTab("orders");
                     }}
                   >
                     <span className="pipeline-dot is-wait" />
@@ -1259,7 +1753,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     className="pipeline-row"
                     onClick={() => {
                       setOrderFilter("por-despachar");
-                      setActiveTab("orders");
+                      goTab("orders");
                     }}
                   >
                     <span className="pipeline-dot is-prep" />
@@ -1277,7 +1771,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     className="pipeline-row"
                     onClick={() => {
                       setOrderFilter("Enviado");
-                      setActiveTab("orders");
+                      goTab("orders");
                     }}
                   >
                     <span className="pipeline-dot is-sent" />
@@ -1310,7 +1804,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                   <button
                     type="button"
                     className="btn-link"
-                    onClick={() => setActiveTab("catalog")}
+                    onClick={() => goTab("catalog")}
                   >
                     Ver catálogo →
                   </button>
@@ -1340,33 +1834,82 @@ export default function PortalEmpresarial({ onBackToStore }) {
             </div>
 
             <div className="portal-section-card">
-              <div className="section-card-head">
-                <h3>Actividad de los últimos 7 días</h3>
-                <span className="week-legend">
-                  <i className="leg-visits" /> Visitas
-                  <i className="leg-orders" /> Compras
-                </span>
-              </div>
-              <div className="week-chart" role="img" aria-label="Visitas y compras de los últimos 7 días">
-                {metrics.last7Orders.map((day) => (
-                  <div className="week-col" key={day.date}>
-                    <div className="week-bars">
-                      <span
-                        className="week-bar visits"
-                        style={{ height: `${Math.max(6, (day.visits / metrics.maxWeek) * 100)}%` }}
-                        title={`${day.visits} visitas`}
-                      />
-                      <span
-                        className="week-bar orders"
-                        style={{ height: `${Math.max(6, (day.orders / metrics.maxWeek) * 100)}%` }}
-                        title={`${day.orders} compras`}
-                      />
-                    </div>
-                    <strong>{day.label}</strong>
-                    <small>{day.day}</small>
+              <div className="section-card-head activity-head">
+                <div>
+                  <h3>Actividad de la tienda</h3>
+                  <p className="activity-period">{activityPeriodLabel()}</p>
+                </div>
+                <div className="activity-tools">
+                  <div className="activity-tabs" role="tablist" aria-label="Periodo de la gráfica">
+                    {[
+                      ["day", "Día"],
+                      ["month", "Mes"],
+                      ["year", "Año"],
+                    ].map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={activityView === id}
+                        className={activityView === id ? "is-on" : undefined}
+                        onClick={() => setActivityView(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                ))}
+                  <div className="activity-nav">
+                    <button type="button" onClick={() => shiftActivity(-1)} aria-label="Periodo anterior">
+                      ‹
+                    </button>
+                    <button type="button" onClick={() => setActivityCursor(new Date())} disabled={isCurrentActivityPeriod()}>
+                      Hoy
+                    </button>
+                    <button type="button" onClick={() => shiftActivity(1)} disabled={isCurrentActivityPeriod()} aria-label="Periodo siguiente">
+                      ›
+                    </button>
+                  </div>
+                  <span className="week-legend">
+                    <i className="leg-visits" /> Visitas
+                    <i className="leg-orders" /> Compras
+                  </span>
+                </div>
               </div>
+              <p className="activity-summary">
+                <b>{activitySeries.visitsTotal}</b> visitas · <b>{activitySeries.ordersTotal}</b> compras en este periodo
+              </p>
+              {activitySeries.visitsTotal === 0 && activitySeries.ordersTotal === 0 ? (
+                <p className="empty-exec">Aún no hay visitas ni compras registradas en este periodo.</p>
+              ) : (
+                <div
+                  className={`week-chart is-${activityView}`}
+                  role="img"
+                  aria-label={`Visitas y compras por ${activityView === "day" ? "hora" : activityView === "year" ? "mes" : "día"}`}
+                >
+                  {activitySeries.points.map((point) => {
+                    const visitH = point.visits ? Math.max(8, (point.visits / activitySeries.max) * 100) : 0;
+                    const orderH = point.orders ? Math.max(8, (point.orders / activitySeries.max) * 100) : 0;
+                    return (
+                      <div className="week-col" key={point.key}>
+                        <div className="week-bars">
+                          <span
+                            className={`week-bar visits ${point.visits ? "" : "is-empty"}`}
+                            style={{ height: `${visitH}%` }}
+                            title={`${point.visits} visitas`}
+                          />
+                          <span
+                            className={`week-bar orders ${point.orders ? "" : "is-empty"}`}
+                            style={{ height: `${orderH}%` }}
+                            title={`${point.orders} compras`}
+                          />
+                        </div>
+                        <strong>{point.label}</strong>
+                        <small>{point.sub}</small>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="shipping-control">
@@ -1375,35 +1918,16 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 Fuera de Quito suma un recargo de {formatPrice(Number(storeSettings.outsideQuitoExtra ?? 2.5))} sobre el envío de Quito
                 ({formatPrice(Number(storeSettings.standardShipping ?? 3.5))}). Desde {formatPrice(Number(storeSettings.freeShippingMin ?? 35))} el envío base es gratis y el recargo de fuera de Quito se mantiene.
               </p>
-              <button type="button" className="warning-btn" onClick={() => setActiveTab("settings")}>
+              <button type="button" className="warning-btn" onClick={() => goTab("settings")}>
                 Ajustar costos de envío
               </button>
             </div>
-
-            {/* ALERTA DE STOCK BAJO */}
-            {metrics.lowStockCount > 0 && (
-              <div className="portal-banner-warning">
-                <div className="warning-text">
-                  <strong><AlertTriangleIcon size={16} /> Alerta de Inventario:</strong> Tienes {metrics.lowStockCount} producto(s) con stock crítico (menos de 3 unidades).
-                </div>
-                <button
-                  type="button"
-                  className="warning-btn"
-                  onClick={() => {
-                    setStockStatusFilter("low_stock");
-                    setActiveTab("catalog");
-                  }}
-                >
-                  Revisar Inventario →
-                </button>
-              </div>
-            )}
 
             {/* TABLA DE ÚLTIMOS PEDIDOS */}
             <div className="portal-section-card">
               <div className="section-card-head">
                 <h3>Últimos Pedidos Realizados</h3>
-                <button type="button" className="btn-link" onClick={() => setActiveTab("orders")}>
+                <button type="button" className="btn-link" onClick={() => goTab("orders")}>
                   Ver todos los pedidos ({orders.length}) →
                 </button>
               </div>
@@ -1466,7 +1990,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                                 aria-label="Ver Detalle"
                                 onClick={() => {
                                   setSelectedOrder(o);
-                                  setActiveTab("orders");
+                                  goTab("orders");
                                 }}
                               >
                                 <EyeIcon size={16} />
@@ -1682,18 +2206,21 @@ export default function PortalEmpresarial({ onBackToStore }) {
             <div className="view-header">
               <div>
                 <h2>Directorio de Contactos</h2>
-                <p>Lista centralizada de todos los clientes y contactos para atención directa, llamadas y WhatsApp.</p>
+                <p>Clientes con cuenta, compradores de pedidos y contactos que agregas a mano, listos para WhatsApp o llamada.</p>
               </div>
               <div className="view-header-btns">
                 <button
                   type="button"
-                  className="btn-action-primary"
+                  className="btn-export-icon"
+                  title="Nuevo contacto"
+                  aria-label="Nuevo contacto"
                   onClick={() => {
+                    setEditingContact(null);
                     setContactForm({ name: "", phone: "", email: "", city: "", address: "", notes: "" });
                     setShowContactModal(true);
                   }}
                 >
-                  <PlusIcon size={14} /> Nuevo Contacto
+                  <PlusIcon size={18} />
                 </button>
                 <button
                   type="button"
@@ -1722,6 +2249,23 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     <CloseIcon size={12} />
                   </button>
                 )}
+              </div>
+              <div className="contact-source-filters">
+                {[
+                  ["todos", "Todos"],
+                  ["registrado", "Con cuenta"],
+                  ["pedido", "Con pedidos"],
+                  ["manual", "Manuales"],
+                ].map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={contactSourceFilter === id ? "is-on" : undefined}
+                    onClick={() => setContactSourceFilter(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
               <span className="clean-qty-text">{filteredContacts.length} contacto(s) en lista</span>
             </div>
@@ -1760,10 +2304,23 @@ export default function PortalEmpresarial({ onBackToStore }) {
                         return (
                           <tr key={c.id}>
                             <td style={{ textAlign: "center" }}>
-                              <div className="contact-avatar-sm">{initials}</div>
+                              <div className={c.picture ? "contact-avatar-sm has-photo" : "contact-avatar-sm"}>
+                                {c.picture ? (
+                                  <img src={c.picture} alt="" referrerPolicy="no-referrer" />
+                                ) : (
+                                  initials
+                                )}
+                              </div>
                             </td>
                             <td>
                               <strong className="contact-name">{c.name}</strong>
+                              <div className="contact-source-row">
+                                {c.isRegistered && <span className="source-pill is-account">Cuenta</span>}
+                                {c.ordersCount > 0 && <span className="source-pill is-order">Pedidos</span>}
+                                {c.isCustom && <span className="source-pill is-manual">Manual</span>}
+                                {c.role === "super_admin" && <span className="source-pill is-super">Super admin</span>}
+                                {c.role === "admin" && <span className="source-pill is-admin">Admin</span>}
+                              </div>
                               {c.notes && <div className="contact-notes">{c.notes}</div>}
                             </td>
                             <td>
@@ -1776,10 +2333,10 @@ export default function PortalEmpresarial({ onBackToStore }) {
                               </span>
                             </td>
                             <td style={{ textAlign: "center" }}>
-                              <div className="contact-history-stat">
+                              <button type="button" className="contact-history-stat is-link" onClick={() => openContactOrders(c)}>
                                 <strong>{c.ordersCount} {c.ordersCount === 1 ? "pedido" : "pedidos"}</strong>
                                 {c.totalSpent > 0 && <span>{formatPrice(c.totalSpent)}</span>}
-                              </div>
+                              </button>
                             </td>
                             <td style={{ textAlign: "center" }}>
                               <div className="actions-icons-clean">
@@ -1802,6 +2359,31 @@ export default function PortalEmpresarial({ onBackToStore }) {
                                     <PhoneIcon size={15} />
                                   </a>
                                 )}
+                                {operatorIsSuper && (
+                                  <button
+                                    type="button"
+                                    className="btn-icon-action"
+                                    title="Editar"
+                                    aria-label="Editar"
+                                    onClick={() => openEditContact(c)}
+                                  >
+                                    <PencilIcon size={14} />
+                                  </button>
+                                )}
+                                {(c.isCustom || (operatorIsSuper && c.isRegistered && c.email !== operator?.email)) && (
+                                  <button
+                                    type="button"
+                                    className="btn-icon-action"
+                                    title="Eliminar"
+                                    aria-label="Eliminar"
+                                    onClick={() => {
+                                      if (c.isRegistered) setAccountToDelete(accounts.find((u) => u.id === c.id) || c);
+                                      else handleDeleteCustomContact(c);
+                                    }}
+                                  >
+                                    <TrashIcon size={14} />
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -1815,7 +2397,111 @@ export default function PortalEmpresarial({ onBackToStore }) {
           </div>
         )}
 
+        {activeTab === "users" && (
+          <div className="portal-view">
+            <div className="view-header">
+              <div>
+                <h2>Cuentas, clientes y roles</h2>
+                <p>
+                  Aquí ves quién se registró en la tienda. La super administradora puede subir o bajar el acceso al portal.
+                </p>
+              </div>
+            </div>
+            <div className="filter-bar">
+              <div className="search-input-wrap">
+                <span className="search-icon"><SearchIcon size={15} /></span>
+                <input
+                  type="text"
+                  placeholder="Buscar por nombre, correo, teléfono o rol..."
+                  value={accountSearch}
+                  onChange={(e) => setAccountSearch(e.target.value)}
+                />
+              </div>
+              <span className="clean-qty-text">{filteredAccounts.length} cuenta(s)</span>
+            </div>
+            <div className="portal-section-card">
+              <div className="portal-table-wrap">
+                <table className="portal-table table-compact">
+                  <thead>
+                    <tr>
+                      <th>Nombre</th>
+                      <th>Correo</th>
+                      <th>Teléfono</th>
+                      <th>Origen</th>
+                      <th>Rol</th>
+                      <th>Alta</th>
+                      {operatorIsSuper && <th style={{ width: "90px", textAlign: "center" }}>Acciones</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAccounts.length === 0 ? (
+                      <tr>
+                        <td colSpan={operatorIsSuper ? 7 : 6} className="table-empty">
+                          Aún no hay cuentas registradas, o no coinciden con la búsqueda.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredAccounts.map((user) => (
+                        <tr key={user.id}>
+                          <td>
+                            <span className="account-name-cell">
+                              <span className={user.picture ? "contact-avatar-sm has-photo" : "contact-avatar-sm"}>
+                                {user.picture ? (
+                                  <img src={user.picture} alt="" referrerPolicy="no-referrer" />
+                                ) : (
+                                  (user.name || "C").split(" ").map((part) => part[0]).slice(0, 2).join("").toUpperCase()
+                                )}
+                              </span>
+                              <strong>{user.name}</strong>
+                            </span>
+                          </td>
+                          <td>{user.email || "—"}</td>
+                          <td>{user.phone || "—"}</td>
+                          <td>{user.googleId ? "Google" : "Teléfono / correo"}</td>
+                          <td>
+                            <span className={`source-pill ${user.role === "super_admin" ? "is-super" : user.role === "admin" ? "is-admin" : "is-account"}`}>
+                              {staffRoleLabel(user)}
+                            </span>
+                          </td>
+                          <td>{user.createdAt ? new Date(user.createdAt).toLocaleDateString("es-EC") : "—"}</td>
+                          {operatorIsSuper && (
+                            <td style={{ textAlign: "center" }}>
+                              <div className="actions-icons-clean">
+                                <button
+                                  type="button"
+                                  className="btn-icon-action"
+                                  title="Editar cuenta"
+                                  aria-label="Editar"
+                                  disabled={accountBusyId === user.id}
+                                  onClick={() => openEditAccount(user)}
+                                >
+                                  <PencilIcon size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-icon-action"
+                                  title="Eliminar cuenta"
+                                  aria-label="Eliminar"
+                                  disabled={accountBusyId === user.id || user.email === operator?.email}
+                                  onClick={() => setAccountToDelete(user)}
+                                >
+                                  <TrashIcon size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeTab === "chat" && <WhatsAppInbox />}
+        {activeTab === "scripts" && <ChatScriptsPage />}
 
         {/* PESTAÑA 3: GESTIÓN DE CATÁLOGO & INVENTARIO */}
         {activeTab === "catalog" && (
@@ -1832,55 +2518,8 @@ export default function PortalEmpresarial({ onBackToStore }) {
               </div>
             </div>
 
-            {/* FILTROS DE ESTADO EN LÍNEA LIMPIA (SIN CAJAS PESADAS) */}
-            <div className="clean-filter-pills">
-              <button
-                type="button"
-                className={`clean-pill ${stockStatusFilter === "todos" ? "is-active" : ""}`}
-                onClick={() => setStockStatusFilter("todos")}
-              >
-                Todos ({metrics.totalProducts})
-              </button>
-              <button
-                type="button"
-                className={`clean-pill is-stock ${stockStatusFilter === "in_stock" ? "is-active" : ""}`}
-                onClick={() => setStockStatusFilter("in_stock")}
-              >
-                <span className="filter-dot is-stock"></span> En Stock ({metrics.inStockCount})
-              </button>
-              <button
-                type="button"
-                className={`clean-pill is-low ${stockStatusFilter === "low_stock" ? "is-active" : ""}`}
-                onClick={() => setStockStatusFilter("low_stock")}
-              >
-                <span className="filter-dot is-low"></span> Poco Stock ({metrics.lowStockCount})
-              </button>
-              <button
-                type="button"
-                className={`clean-pill is-zero ${stockStatusFilter === "out_of_stock" ? "is-active" : ""}`}
-                onClick={() => setStockStatusFilter("out_of_stock")}
-              >
-                <span className="filter-dot is-zero"></span> Agotados ({metrics.outOfStockCount})
-              </button>
-              <button
-                type="button"
-                className={`clean-pill is-featured ${stockStatusFilter === "featured" ? "is-active" : ""}`}
-                onClick={() => setStockStatusFilter("featured")}
-              >
-                <StarIcon size={14} filled={true} /> En Portada ({metrics.featuredCount})
-              </button>
-              <button
-                type="button"
-                className={`clean-pill ${stockStatusFilter === "paused" ? "is-active" : ""}`}
-                onClick={() => setStockStatusFilter("paused")}
-              >
-                <EyeOffIcon size={14} /> Pausados ({metrics.pausedCount})
-              </button>
-            </div>
-
-            {/* FILTROS DE BÚSQUEDA Y MARCA */}
             <div className="filter-bar">
-              <div className="search-input-wrap">
+              <div className="search-input-wrap has-filter" ref={catalogFilterWrapRef}>
                 <span className="search-icon"><SearchIcon size={15} /></span>
                 <input
                   type="text"
@@ -1892,6 +2531,42 @@ export default function PortalEmpresarial({ onBackToStore }) {
                   <button type="button" className="clear-btn" onClick={() => setCatalogSearch("")} aria-label="Limpiar búsqueda">
                     <CloseIcon size={12} />
                   </button>
+                )}
+                <button
+                  type="button"
+                  className={catalogFiltersOpen || stockStatusFilter !== "todos" ? "search-filter-btn is-on" : "search-filter-btn"}
+                  aria-label="Filtrar inventario"
+                  aria-expanded={catalogFiltersOpen}
+                  title="Filtrar inventario"
+                  onClick={() => setCatalogFiltersOpen((open) => !open)}
+                >
+                  <FilterIcon size={16} />
+                </button>
+                {catalogFiltersOpen && (
+                  <div className="search-filter-menu" role="listbox" aria-label="Estado del inventario">
+                    {[
+                      ["todos", `Todos (${metrics.totalProducts})`],
+                      ["in_stock", `En stock (${metrics.inStockCount})`],
+                      ["low_stock", `Poco stock (${metrics.lowStockCount})`],
+                      ["out_of_stock", `Agotados (${metrics.outOfStockCount})`],
+                      ["featured", `En portada (${metrics.featuredCount})`],
+                      ["paused", `Pausados (${metrics.pausedCount})`],
+                    ].map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="option"
+                        aria-selected={stockStatusFilter === id}
+                        className={stockStatusFilter === id ? "is-active" : undefined}
+                        onClick={() => {
+                          setStockStatusFilter(id);
+                          setCatalogFiltersOpen(false);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
 
@@ -2072,31 +2747,34 @@ export default function PortalEmpresarial({ onBackToStore }) {
                 <h2>Cupones de Descuento y Promociones</h2>
                 <p>Crea códigos promocionales para incentivar compras en el carrito de la tienda.</p>
               </div>
+              <div className="view-header-btns">
+                <button
+                  type="button"
+                  className="btn-export-icon"
+                  onClick={openCreateCoupon}
+                  title="Crear cupón"
+                  aria-label="Crear cupón"
+                >
+                  <PlusIcon size={18} />
+                </button>
+              </div>
             </div>
 
-            {/* FORMULARIO NUEVO CUPÓN */}
+            {couponFormOpen && (
             <div className="portal-section-card">
               <div className="section-card-head">
-                <h3><PlusIcon size={16} /> Crear Nuevo Código de Cupón</h3>
+                <h3>
+                  {editingCoupon ? <PencilIcon size={16} /> : <PlusIcon size={16} />}
+                  {editingCoupon ? `Editar ${editingCoupon}` : "Crear cupón"}
+                </h3>
               </div>
-              <form onSubmit={handleAddCoupon} className="coupon-create-form">
+              <form noValidate onSubmit={handleAddCoupon} className="coupon-create-form">
                 <div className="form-group">
-                  <label>Código del Cupón</label>
-                  <input
-                    type="text"
-                    placeholder="Ej. NAVIDAD15"
-                    value={newCouponCode}
-                    onChange={(e) => setNewCouponCode(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label>Tipo de Beneficio</label>
+                  <label>Tipo de beneficio</label>
                   <select value={newCouponType} onChange={(e) => setNewCouponType(e.target.value)}>
-                    <option value="percent">Porcentaje de Descuento (%)</option>
-                    <option value="fixed">Monto Fijo en Dólares ($)</option>
-                    <option value="free_shipping">Envío Gratis Garantizado</option>
+                    <option value="percent">Porcentaje de descuento (%)</option>
+                    <option value="fixed">Monto fijo en dólares ($)</option>
+                    <option value="free_shipping">Envío gratis</option>
                   </select>
                 </div>
 
@@ -2109,50 +2787,79 @@ export default function PortalEmpresarial({ onBackToStore }) {
                       min="1"
                       value={newCouponVal}
                       onChange={(e) => setNewCouponVal(e.target.value)}
-                      required
                     />
                   </div>
                 )}
 
                 <div className="form-group form-grow">
-                  <label>Descripción / Mensaje al cliente</label>
+                  <label>Descripción para el cliente</label>
                   <input
                     type="text"
-                    placeholder="Ej. 15% de descuento por temporada navideña"
+                    placeholder="Ej. 15% de descuento por temporada"
                     value={newCouponDesc}
                     onChange={(e) => setNewCouponDesc(e.target.value)}
                   />
                 </div>
 
-                <button type="submit" className="btn-action-primary">
-                  Crear Cupón
-                </button>
+                <div className="coupon-form-actions">
+                  <button type="submit" className="btn-action-primary">
+                    {editingCoupon ? "Guardar cambios" : "Crear cupón"}
+                  </button>
+                  <button type="button" className="btn-action-outline" onClick={resetCouponForm}>
+                    Cancelar
+                  </button>
+                </div>
               </form>
+              {couponError ? <p className="coupon-form-error">{couponError}</p> : null}
             </div>
+            )}
 
-            {/* LISTADO DE CUPONES */}
             <div className="coupons-grid">
+              {coupons.length === 0 ? (
+                <p className="coupon-empty">No hay cupones. Pulsa el + para crear uno y que funcione en el carrito.</p>
+              ) : null}
               {coupons.map((c) => (
                 <div key={c.code} className={`coupon-card ${c.active === false ? "is-disabled" : ""}`}>
                   <div className="coupon-card-header">
                     <span className="coupon-code-pill">{c.code}</span>
-                    <button
-                      type="button"
-                      className="coupon-delete-btn"
-                      title="Eliminar cupón"
-                      aria-label="Eliminar cupón"
-                      onClick={() => handleDeleteCoupon(c.code)}
-                    >
-                      <CloseIcon size={14} />
-                    </button>
+                    <div className="coupon-card-actions">
+                      <button
+                        type="button"
+                        className="coupon-icon-btn"
+                        title="Copiar código"
+                        aria-label={`Copiar ${c.code}`}
+                        onClick={() => handleCopyCoupon(c.code)}
+                      >
+                        <CopyIcon size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="coupon-icon-btn"
+                        title="Editar cupón"
+                        aria-label={`Editar ${c.code}`}
+                        onClick={() => handleEditCoupon(c)}
+                      >
+                        <PencilIcon size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className="coupon-delete-btn"
+                        title="Eliminar cupón"
+                        aria-label={`Eliminar ${c.code}`}
+                        onClick={() => handleDeleteCoupon(c.code)}
+                      >
+                        <TrashIcon size={15} />
+                      </button>
+                    </div>
                   </div>
                   <div className="coupon-card-body">
                     <strong>
-                      {c.type === "percent" && `${c.value}% de Descuento`}
-                      {c.type === "fixed" && `$${Number(c.value).toFixed(2)} de Descuento`}
-                      {c.type === "free_shipping" && "Envío 100% Gratis"}
+                      {c.type === "percent" && `${c.value}% de descuento`}
+                      {c.type === "fixed" && `$${Number(c.value).toFixed(2)} de descuento`}
+                      {c.type === "free_shipping" && "Envío 100% gratis"}
                     </strong>
                     <p>{c.description || "Cupón promocional Mialys Skin"}</p>
+                    {copiedCode === c.code ? <p className="coupon-copied">Código copiado</p> : null}
                   </div>
                   <div className="coupon-card-footer">
                     <button
@@ -2163,7 +2870,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                       {c.active === false ? (
                         <><CloseIcon size={13} /> Desactivado</>
                       ) : (
-                        <><CheckIcon size={13} /> Activo en Tienda</>
+                        <><CheckIcon size={13} /> Activo en tienda</>
                       )}
                     </button>
                   </div>
@@ -2173,20 +2880,25 @@ export default function PortalEmpresarial({ onBackToStore }) {
           </div>
         )}
 
-        {/* PESTAÑA 5: CONFIGURACIÓN DE TIENDA */}
         {activeTab === "settings" && (
-          <div className="portal-view">
+          <div className="portal-view settings-page">
             <div className="view-header">
               <div>
-                <h2>Configuración General de la Tienda</h2>
-                <p>Ajusta el contacto de atención, reglas de despacho y datos fiscales de la tienda.</p>
+                <h2>Configuración</h2>
+                <p>Datos de la tienda, envíos y cobro con tarjeta.</p>
               </div>
+              {operatorIsSuper && (
+                <button type="button" className="btn-link" onClick={() => goTab("users")}>
+                  Cuentas y roles →
+                </button>
+              )}
             </div>
 
-            <div className="portal-section-card max-w-2xl">
-              <form onSubmit={handleSaveSettings} className="settings-form">
-                <div className="form-group">
-                  <label>Número de WhatsApp para Pedidos y Notificaciones (Ecuador)</label>
+            <form onSubmit={handleSaveSettings} className="settings-form">
+              <h3 className="settings-heading">Tienda</h3>
+              <div className="settings-grid-2">
+                <label>
+                  WhatsApp
                   <input
                     type="text"
                     value={storeSettings.whatsapp}
@@ -2194,79 +2906,107 @@ export default function PortalEmpresarial({ onBackToStore }) {
                     placeholder="0998444418"
                     required
                   />
-                  <small>Número de contacto de la tienda. Los avisos de pedidos se envían al chat interno del portal.</small>
-                </div>
-
-                <div className="form-row-2">
-                  <div className="form-group">
-                    <label>Umbral Mínimo para Envío Gratis ($ USD)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={storeSettings.freeShippingMin}
-                      onChange={(e) =>
-                        setStoreSettings({ ...storeSettings, freeShippingMin: Number(e.target.value) })
-                      }
-                      required
-                    />
-                    <small>Actualmente compras mayores a este valor tienen envío gratis.</small>
-                  </div>
-
-                  <div className="form-group">
-                    <label>Costo de Envío en Quito ($ USD)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={storeSettings.standardShipping}
-                      onChange={(e) =>
-                        setStoreSettings({ ...storeSettings, standardShipping: Number(e.target.value) })
-                      }
-                      required
-                    />
-                    <small>Se cobra cuando el paquete se entrega dentro de Quito y la compra no llega al envío gratis.</small>
-                  </div>
-
-                  <div className="form-group">
-                    <label>Recargo fuera de Quito ($ USD)</label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      value={storeSettings.outsideQuitoExtra ?? 2.5}
-                      onChange={(e) =>
-                        setStoreSettings({ ...storeSettings, outsideQuitoExtra: Number(e.target.value) })
-                      }
-                      required
-                    />
-                    <small>Se suma siempre que el paquete sale de Quito, aunque el envío base sea gratis.</small>
-                  </div>
-                </div>
-
-                <div className="form-group">
-                  <label>Nombre Comercial de la Tienda</label>
+                </label>
+                <label>
+                  Nombre comercial
                   <input
                     type="text"
                     value={storeSettings.storeName}
                     onChange={(e) => setStoreSettings({ ...storeSettings, storeName: e.target.value })}
                   />
-                </div>
-
-                <div className="form-group">
-                  <label>Ubicación / Ciudad Base</label>
+                </label>
+                <label className="settings-span-2">
+                  Ciudad base
                   <input
                     type="text"
                     value={storeSettings.city}
                     onChange={(e) => setStoreSettings({ ...storeSettings, city: e.target.value })}
                   />
-                </div>
+                </label>
+              </div>
 
-                <button type="submit" className="btn-action-primary">
-                  Guardar Configuración
-                </button>
-              </form>
-            </div>
+              <h3 className="settings-heading">Envíos (USD)</h3>
+              <div className="settings-grid-3">
+                <label>
+                  Envío gratis desde
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={storeSettings.freeShippingMin}
+                    onChange={(e) =>
+                      setStoreSettings({ ...storeSettings, freeShippingMin: Number(e.target.value) })
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  Envío en Quito
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={storeSettings.standardShipping}
+                    onChange={(e) =>
+                      setStoreSettings({ ...storeSettings, standardShipping: Number(e.target.value) })
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  Recargo fuera de Quito
+                  <input
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={storeSettings.outsideQuitoExtra ?? 2.5}
+                    onChange={(e) =>
+                      setStoreSettings({ ...storeSettings, outsideQuitoExtra: Number(e.target.value) })
+                    }
+                    required
+                  />
+                </label>
+              </div>
+              <button type="submit" className="btn-action-primary">
+                Guardar
+              </button>
+            </form>
+
+            <form onSubmit={handleSavePayphone} className="settings-form">
+              <h3 className="settings-heading">PayPhone</h3>
+              <p className="settings-note">
+                {payphoneStatus.configured
+                  ? "Conectado. El cliente paga con Visa, Mastercard o Diners en el formulario seguro."
+                  : "Pega Token y Store ID de Payphone Developer (app WEB)."}
+              </p>
+              <div className="settings-grid-2">
+                <label>
+                  Token
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    placeholder={payphoneStatus.hasToken ? "Token guardado" : "Token"}
+                    value={payphoneForm.token}
+                    onChange={(e) => setPayphoneForm({ ...payphoneForm, token: e.target.value })}
+                    required
+                  />
+                </label>
+                <label>
+                  Store ID
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    placeholder={payphoneStatus.hasStoreId ? "Store ID guardado" : "Store ID"}
+                    value={payphoneForm.storeId}
+                    onChange={(e) => setPayphoneForm({ ...payphoneForm, storeId: e.target.value })}
+                    required
+                  />
+                </label>
+              </div>
+              <button type="submit" className="btn-action-primary">
+                {payphoneStatus.configured ? "Actualizar PayPhone" : "Conectar PayPhone"}
+              </button>
+            </form>
           </div>
         )}
       </main>
@@ -2387,6 +3127,160 @@ export default function PortalEmpresarial({ onBackToStore }) {
           </div>
         </div>
       )}
+
+      {accountToDelete ? (
+        <div className="drawer-backdrop portal-confirm-backdrop" onClick={() => setAccountToDelete(null)}>
+          <div className="confirm-dialog-box" role="alertdialog" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-dialog-head">
+              <h3>Eliminar cuenta</h3>
+              <button type="button" className="drawer-close-btn" onClick={() => setAccountToDelete(null)} aria-label="Cerrar">
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="modal-dialog-body">
+              <p>
+                ¿Eliminar la cuenta de <strong>{accountToDelete.name}</strong>? Perderá el acceso a la tienda.
+              </p>
+            </div>
+            <div className="modal-dialog-foot">
+              <button type="button" className="btn-action-outline" onClick={() => setAccountToDelete(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="btn-confirm-danger" onClick={handleDeleteAccountConfirm}>
+                Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {editingAccount ? (
+        <div className="drawer-backdrop" onClick={() => setEditingAccount(null)}>
+          <div className="modal-dialog-box" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-dialog-head">
+              <h3><PencilIcon size={18} /> Corregir cuenta</h3>
+              <button type="button" className="drawer-close-btn" onClick={() => setEditingAccount(null)} aria-label="Cerrar">
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAccountForm} className="modal-dialog-body">
+              <div className="form-group">
+                <label>Nombre</label>
+                <input
+                  required
+                  value={accountForm.name}
+                  onChange={(e) => setAccountForm({ ...accountForm, name: e.target.value })}
+                />
+              </div>
+              <div className="form-row-2">
+                <div className="form-group">
+                  <label>Correo</label>
+                  <input
+                    type="email"
+                    value={accountForm.email}
+                    onChange={(e) => setAccountForm({ ...accountForm, email: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Teléfono</label>
+                  <input
+                    value={accountForm.phone}
+                    onChange={(e) => setAccountForm({ ...accountForm, phone: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="form-group">
+                <label>Acceso</label>
+                <select
+                  className="role-select"
+                  value={accountForm.role}
+                  onChange={(e) => setAccountForm({ ...accountForm, role: e.target.value })}
+                >
+                  <option value="customer">Cliente</option>
+                  <option value="admin">Administradora</option>
+                  <option value="super_admin">Super administradora</option>
+                </select>
+              </div>
+              <div className="modal-dialog-foot">
+                <button type="button" className="btn-action-outline" onClick={() => setEditingAccount(null)}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn-action-primary" disabled={accountBusyId === editingAccount.id}>
+                  Guardar cambios
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {productToDelete ? (
+        <div className="drawer-backdrop portal-confirm-backdrop" onClick={() => setProductToDelete(null)}>
+          <div
+            className="confirm-dialog-box"
+            role="alertdialog"
+            aria-labelledby="product-delete-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-dialog-head">
+              <h3 id="product-delete-title">Eliminar producto</h3>
+              <button type="button" className="drawer-close-btn" onClick={() => setProductToDelete(null)} aria-label="Cerrar">
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="modal-dialog-body">
+              <p>
+                ¿Eliminar <strong>{productToDelete.name}</strong> del catálogo? Esta acción no se puede deshacer.
+              </p>
+            </div>
+            <div className="modal-dialog-foot">
+              <button type="button" className="btn-action-outline" onClick={() => setProductToDelete(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="btn-confirm-danger" onClick={confirmDeleteProduct}>
+                Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {couponToDelete ? (
+        <div className="drawer-backdrop portal-confirm-backdrop" onClick={() => setCouponToDelete("")}>
+          <div
+            className="confirm-dialog-box"
+            role="alertdialog"
+            aria-labelledby="coupon-delete-title"
+            aria-describedby="coupon-delete-desc"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-dialog-head">
+              <h3 id="coupon-delete-title">Eliminar cupón</h3>
+              <button
+                type="button"
+                className="drawer-close-btn"
+                onClick={() => setCouponToDelete("")}
+                aria-label="Cerrar"
+              >
+                <CloseIcon size={18} />
+              </button>
+            </div>
+            <div className="modal-dialog-body">
+              <p id="coupon-delete-desc">
+                ¿Eliminar el cupón <strong>{couponToDelete}</strong>? Dejará de funcionar en la tienda.
+              </p>
+            </div>
+            <div className="modal-dialog-foot">
+              <button type="button" className="btn-action-outline" onClick={() => setCouponToDelete("")}>
+                Cancelar
+              </button>
+              <button type="button" className="btn-confirm-danger" onClick={confirmDeleteCoupon}>
+                Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* MODAL CREAR / EDITAR PRODUCTO */}
       {showProductModal && (
@@ -2590,11 +3484,16 @@ export default function PortalEmpresarial({ onBackToStore }) {
         <div className="drawer-backdrop" onClick={() => setShowContactModal(false)}>
           <div className="modal-dialog-box" onClick={(e) => e.stopPropagation()}>
             <div className="modal-dialog-head">
-              <h3><PlusIcon size={18} /> Nuevo Contacto</h3>
+              <h3>
+                {editingContact ? <><PencilIcon size={18} /> Corregir contacto</> : <><PlusIcon size={18} /> Nuevo Contacto</>}
+              </h3>
               <button
                 type="button"
                 className="drawer-close-btn"
-                onClick={() => setShowContactModal(false)}
+                onClick={() => {
+                  setShowContactModal(false);
+                  setEditingContact(null);
+                }}
                 aria-label="Cerrar modal"
               >
                 <CloseIcon size={18} />
@@ -2618,7 +3517,7 @@ export default function PortalEmpresarial({ onBackToStore }) {
                   <label>Teléfono / WhatsApp *</label>
                   <input
                     type="tel"
-                    required
+                    required={!editingContact?.isRegistered}
                     placeholder="Ej. 0987654321"
                     value={contactForm.phone}
                     onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })}

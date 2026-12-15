@@ -178,7 +178,11 @@ export default function Header({
             onOpenCustomerAuth?.();
           }}
         >
-          <UserLineIcon />
+          {customer?.picture ? (
+            <img className="header-user-photo" src={customer.picture} alt="" referrerPolicy="no-referrer" />
+          ) : (
+            <UserLineIcon />
+          )}
         </button>
 
         <button

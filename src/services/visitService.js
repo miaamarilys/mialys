@@ -1,93 +1,118 @@
-const VISITS_KEY = "mialys_page_visits";
+const TZ = "America/Guayaquil";
 
-function readStore() {
-  try {
-    const raw = localStorage.getItem(VISITS_KEY);
-    if (!raw) return { events: [] };
-    const parsed = JSON.parse(raw);
-    return { events: Array.isArray(parsed?.events) ? parsed.events : [] };
-  } catch {
-    return { events: [] };
+export function emptyVisitStats() {
+  return {
+    ok: true,
+    todayCount: 0,
+    monthCount: 0,
+    yearCount: 0,
+    byHour: {},
+    byDay: {},
+    series: [],
+  };
+}
+
+export function tzParts(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    weekday: "short",
+    hourCycle: "h23",
+  });
+  const out = {};
+  for (const part of fmt.formatToParts(date)) {
+    if (part.type !== "literal") out[part.type] = part.value;
   }
+  return out;
 }
 
-function writeStore(store) {
-  try {
-    localStorage.setItem(VISITS_KEY, JSON.stringify(store));
-  } catch (err) {
-    console.warn("No se pudo guardar visitas:", err);
-  }
+export function dayKeyFrom(value) {
+  const parts = tzParts(value);
+  if (!parts) return "";
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-function sameDay(a, b) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+export function monthKeyFrom(value) {
+  const parts = tzParts(value);
+  if (!parts) return "";
+  return `${parts.year}-${parts.month}`;
 }
 
-function seedBaselineVisits() {
-  const now = new Date();
-  const events = [];
-  for (let i = 27; i >= 0; i -= 1) {
-    const day = new Date(now);
-    day.setDate(now.getDate() - i);
-    const weekday = day.getDay();
-    const base = weekday === 0 || weekday === 6 ? 2 : 4;
-    const extra = (day.getDate() + weekday) % 4;
-    const count = base + extra;
-    for (let n = 0; n < count; n += 1) {
-      const at = new Date(day);
-      at.setHours(9 + (n % 10), (n * 7) % 60, 0, 0);
-      events.push({ at: at.toISOString(), path: n % 5 === 0 ? "/catalogo" : "/" });
-    }
-  }
-  const store = { events, seeded: true };
-  writeStore(store);
-  return store;
-}
-
-export function ensureVisitBaseline() {
-  const store = readStore();
-  if (store.events.length > 0) return store;
-  return seedBaselineVisits();
+export function hourKeyFrom(value) {
+  const parts = tzParts(value);
+  if (!parts) return "";
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}`;
 }
 
 export function recordPageVisit(path = "/") {
-  const store = ensureVisitBaseline();
-  const now = Date.now();
-  const last = store.events[store.events.length - 1];
-  if (last && now - new Date(last.at).getTime() < 8000) {
-    return getVisitStats(store);
-  }
-  store.events.push({ at: new Date(now).toISOString(), path });
-  writeStore(store);
-  return getVisitStats(store);
+  const pathName = String(path || "/").split("?")[0];
+  if (pathName === "/login" || pathName === "/registro") return;
+  try {
+    const last = Number(sessionStorage.getItem("mialys_visit_at") || 0);
+    if (Date.now() - last < 8000) return;
+    sessionStorage.setItem("mialys_visit_at", String(Date.now()));
+  } catch {}
+  fetch("/api/visits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: pathName || "/" }),
+    keepalive: true,
+  }).catch(() => {});
 }
 
-export function getVisitStats(store = ensureVisitBaseline()) {
-  const now = new Date();
-  const events = store.events || [];
-  const monthEvents = events.filter((e) => {
-    const d = new Date(e.at);
-    return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-  });
-  const todayCount = events.filter((e) => sameDay(new Date(e.at), now)).length;
+export async function fetchVisitStats({ view = "month", date } = {}) {
+  try {
+    const params = new URLSearchParams({ view });
+    if (date) params.set("date", date);
+    const res = await fetch(`/api/visits/stats?${params.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) return emptyVisitStats();
+    return data;
+  } catch {
+    return emptyVisitStats();
+  }
+}
 
-  const last7 = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(now);
-    d.setHours(0, 0, 0, 0);
-    d.setDate(now.getDate() - (6 - i));
-    const visits = events.filter((e) => sameDay(new Date(e.at), d)).length;
-    return {
-      date: d.toISOString(),
-      label: d.toLocaleDateString("es-EC", { weekday: "short" }).replace(".", ""),
-      day: d.getDate(),
-      visits,
-    };
+export function buildActivityBuckets(view, cursor = new Date()) {
+  const parts = tzParts(cursor);
+  if (!parts) return [];
+  if (view === "day") {
+    return Array.from({ length: 24 }, (_, hour) => {
+      const hh = String(hour).padStart(2, "0");
+      return { key: `${parts.year}-${parts.month}-${parts.day}T${hh}`, label: hh, sub: "h" };
+    });
+  }
+  if (view === "year") {
+    return Array.from({ length: 12 }, (_, index) => {
+      const mm = String(index + 1).padStart(2, "0");
+      return { key: `${parts.year}-${mm}`, label: mm, sub: parts.year };
+    });
+  }
+  const last = new Date(Number(parts.year), Number(parts.month), 0).getDate();
+  return Array.from({ length: last }, (_, index) => {
+    const dd = String(index + 1).padStart(2, "0");
+    return { key: `${parts.year}-${parts.month}-${dd}`, label: String(index + 1), sub: parts.month };
   });
+}
 
-  return {
-    total: events.length,
-    monthCount: monthEvents.length,
-    todayCount,
-    last7,
-  };
+export function visitsForBucket(stats, key, view) {
+  if (view === "day") return Number(stats?.byHour?.[key] || 0);
+  if (view === "year") {
+    let total = 0;
+    const prefix = `${key}-`;
+    for (const [day, count] of Object.entries(stats?.byDay || {})) {
+      if (day.startsWith(prefix)) total += Number(count || 0);
+    }
+    return total;
+  }
+  return Number(stats?.byDay?.[key] || 0);
+}
+
+export function getVisitStats() {
+  return emptyVisitStats();
 }

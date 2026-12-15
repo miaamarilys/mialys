@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from "../config/supabase.js";
+import { applySaleStock } from "./productService.js";
 
 const ORDERS_STORAGE_KEY = "mialys_orders_data";
 const INVOICE_MIGRATED_KEY = "mialys_orders_invoice_v1";
@@ -36,68 +37,6 @@ export function orderSlaLevel(order) {
   return "ok";
 }
 
-const INITIAL_SAMPLE_ORDERS = [
-  {
-    id: "0003",
-    customer_name: "Andrea Cueva",
-    customer_phone: "0998765432",
-    customer_email: "",
-    customer_address: "Av. Amazonas y Naciones Unidas, Quito",
-    city: "Quito",
-    shipping_zone: "quito",
-    shipping: 3.5,
-    items: [
-      { id: "nube", name: "Crema corporal nutrición prebiótica (Fresa)", qty: 1, price: 17 },
-    ],
-    total: 20.5,
-    payment_method: "Tarjeta — pendiente de enlace seguro",
-    status: "Pendiente de pago",
-    shipping_date: "",
-    notes: "Espera el enlace de pago con tarjeta. Aún no se despacha.",
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: "0002",
-    customer_name: "Valeria Mendoza",
-    customer_phone: "0987654321",
-    customer_email: "valeria.m@example.com",
-    customer_address: "Av. Samborondón Km 2.5, Guayaquil",
-    items: [
-      { id: "nube", name: "Crema corporal nutrición prebiótica (Fresa)", qty: 2, price: 17 },
-      { id: "perfume-rosa", name: "Body Splash Fresa y Vainilla", qty: 1, price: 32 },
-    ],
-    total: 66.0,
-    shipping: 2.5,
-    shipping_zone: "fuera",
-    city: "Guayaquil",
-    payment_method: "Tarjeta de Crédito",
-    status: "En preparación",
-    shipping_date: "",
-    notes: "Entrega preferente por la tarde",
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-  },
-  {
-    id: "0001",
-    customer_name: "Carlos Andrade",
-    customer_phone: "0991234567",
-    customer_email: "carlos.a@example.com",
-    customer_address: "Calle Los Guayacanes 142, Quito",
-    items: [
-      { id: "lino", name: "Crema corporal antiestrés Lino", qty: 1, price: 17 },
-      { id: "deo-roll", name: "Desodorante Roll-on Natura", qty: 2, price: 6 },
-    ],
-    total: 29.0,
-    shipping: 3.5,
-    shipping_zone: "quito",
-    city: "Quito",
-    payment_method: "Tarjeta de Débito",
-    status: "Enviado",
-    shipping_date: "",
-    notes: "Pedido en camino",
-    created_at: new Date(Date.now() - 86400000 * 4).toISOString(),
-  },
-];
-
 function withShippingZone(order) {
   if (order.shipping_zone === "quito" || order.shipping_zone === "fuera") return order;
   const text = `${order.city || ""} ${order.customer_address || ""}`.toLowerCase();
@@ -123,16 +62,32 @@ function migrateInvoiceIds(orders) {
   return next;
 }
 
+const SAMPLE_PHONES = new Set(["998765432", "987654321", "991234567"]);
+const SAMPLES_CLEARED_KEY = "mialys_orders_samples_cleared";
+
+function lastNine(phone) {
+  return String(phone || "").replace(/\D/g, "").slice(-9);
+}
+
+function stripDemoOrders(orders) {
+  try {
+    if (localStorage.getItem(SAMPLES_CLEARED_KEY) === "true") return orders;
+    const next = (orders || []).filter((order) => !SAMPLE_PHONES.has(lastNine(order.customer_phone)));
+    localStorage.setItem(SAMPLES_CLEARED_KEY, "true");
+    if (next.length !== (orders || []).length) saveLocalOrders(next);
+    return next;
+  } catch {
+    return orders || [];
+  }
+}
+
 function getLocalOrders() {
   try {
     const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(INITIAL_SAMPLE_ORDERS));
-      return INITIAL_SAMPLE_ORDERS;
-    }
-    return migrateInvoiceIds(JSON.parse(raw));
+    if (!raw) return [];
+    return stripDemoOrders(migrateInvoiceIds(JSON.parse(raw)));
   } catch {
-    return INITIAL_SAMPLE_ORDERS;
+    return [];
   }
 }
 
@@ -243,6 +198,7 @@ export async function createOrder({
 
   const updated = [newOrder, ...current];
   saveLocalOrders(updated);
+  await applySaleStock(items);
 
   return newOrder;
 }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
-import { formatChatPhone, lastPreview, subscribeChats } from "../services/chatService.js";
+import { getWhatsAppConversations, markChatRead, sendWhatsAppMessage } from "../services/whatsappService.js";
+import { chatPhone, formatChatPhone, lastPreview, subscribeChats, unreadCount } from "../services/chatService.js";
+import { activeChatScripts, subscribeChatScripts } from "../services/chatScriptService.js";
+import { getPortalOperator, listAccounts } from "../services/customerAuth.js";
 import { SendIcon } from "./Icons.jsx";
 
 function initials(name) {
@@ -11,6 +13,32 @@ function initials(name) {
     .map((part) => part[0])
     .join("")
     .toUpperCase();
+}
+
+function ChatAvatar({ name, src }) {
+  if (src) {
+    return (
+      <span className="wa-avatar has-photo">
+        <img src={src} alt="" referrerPolicy="no-referrer" />
+      </span>
+    );
+  }
+  return <span className="wa-avatar">{initials(name)}</span>;
+}
+
+function avatarFor(convo, profiles) {
+  if (convo?.avatar) return convo.avatar;
+  const phone = chatPhone(convo?.phone);
+  const googleEmail = phone.startsWith("google:") ? phone.slice(7) : "";
+  const found = (profiles || []).find((user) => {
+    if (!user?.picture) return false;
+    if (phone && chatPhone(user.phone) === phone) return true;
+    const email = String(user.email || "").toLowerCase();
+    if (googleEmail && email === googleEmail) return true;
+    if (convo?.email && email === String(convo.email).toLowerCase()) return true;
+    return false;
+  });
+  return found?.picture || "";
 }
 
 function timeLabel(value) {
@@ -28,32 +56,39 @@ export default function WhatsAppInbox() {
   const [activePhone, setActivePhone] = useState("");
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [scripts, setScripts] = useState(() => activeChatScripts());
+  const [profiles, setProfiles] = useState([]);
   const scroller = useRef(null);
 
   async function loadAll() {
     const list = await getWhatsAppConversations();
     setConversations(list);
-    setActivePhone((current) => current || list[0]?.phone || "");
+    setActivePhone((current) => chatPhone(current) || list[0]?.phone || "");
   }
 
   useEffect(() => {
     loadAll();
+    listAccounts(getPortalOperator()?.email).then((users) => setProfiles(users || [])).catch(() => {});
     const timer = window.setInterval(loadAll, 2000);
     const stop = subscribeChats(loadAll);
+    const stopScripts = subscribeChatScripts(() => setScripts(activeChatScripts()));
     return () => {
       window.clearInterval(timer);
       stop();
+      stopScripts();
     };
   }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return conversations;
-    return conversations.filter((c) => `${c.name} ${c.phone}`.toLowerCase().includes(q));
+    return conversations.filter((c) => `${c.name} ${formatChatPhone(c.phone)}`.toLowerCase().includes(q));
   }, [conversations, query]);
 
   const active = useMemo(
-    () => conversations.find((c) => c.phone === activePhone) || null,
+    () => conversations.find((c) => chatPhone(c.phone) === chatPhone(activePhone)) || null,
     [conversations, activePhone]
   );
 
@@ -61,18 +96,36 @@ export default function WhatsAppInbox() {
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [active?.messages?.length, activePhone]);
 
+  useEffect(() => {
+    const phone = chatPhone(activePhone);
+    if (!phone) return;
+    if (unreadCount(active) <= 0) return;
+    markChatRead(phone);
+  }, [activePhone, active]);
+
   async function handleSend(e) {
     e.preventDefault();
-    if (!active || !draft.trim()) return;
+    if (!active || !draft.trim() || sending) return;
     const text = draft.trim();
+    const phone = chatPhone(active.phone);
     setDraft("");
-    await sendWhatsAppMessage({
-      to: active.phone,
+    setError("");
+    setSending(true);
+    const result = await sendWhatsAppMessage({
+      to: phone,
       text,
       name: active.name,
       source: "portal",
+      direction: "out",
     });
-    loadAll();
+    setSending(false);
+    if (!result.ok) {
+      setDraft(text);
+      setError(result.error || "No se pudo enviar. Intenta de nuevo.");
+      return;
+    }
+    await loadAll();
+    setActivePhone(phone);
   }
 
   return (
@@ -90,16 +143,23 @@ export default function WhatsAppInbox() {
           </div>
           <div className="wa-thread-scroll">
             {filtered.length === 0 && (
-              <p className="wa-empty-side">Aún no hay conversaciones. Escribe a un cliente desde Pedidos o Contactos.</p>
+              <p className="wa-empty-side">Aún no hay conversaciones. Cuando un cliente escribe desde la tienda, aparece aquí.</p>
             )}
             {filtered.map((c) => (
               <button
                 key={c.phone}
                 type="button"
-                className={c.phone === activePhone ? "wa-row is-active" : "wa-row"}
-                onClick={() => setActivePhone(c.phone)}
+                className={chatPhone(c.phone) === chatPhone(activePhone) ? "wa-row is-active" : "wa-row"}
+                onClick={() => {
+                  const phone = chatPhone(c.phone);
+                  setActivePhone(phone);
+                  setConversations((list) =>
+                    list.map((row) => (chatPhone(row.phone) === phone ? { ...row, unread: 0 } : row))
+                  );
+                  markChatRead(phone);
+                }}
               >
-                <span className="wa-avatar">{initials(c.name)}</span>
+                <ChatAvatar name={c.name} src={avatarFor(c, profiles)} />
                 <span className="wa-row-body">
                   <span className="wa-row-top">
                     <strong>{c.name || formatChatPhone(c.phone)}</strong>
@@ -107,6 +167,9 @@ export default function WhatsAppInbox() {
                   </span>
                   <small>{lastPreview(c)}</small>
                 </span>
+                {unreadCount(c) > 0 && chatPhone(c.phone) !== chatPhone(activePhone) && (
+                  <span className="wa-unread">{unreadCount(c)}</span>
+                )}
               </button>
             ))}
           </div>
@@ -115,32 +178,51 @@ export default function WhatsAppInbox() {
         <section className="wa-main">
           {!active ? (
             <div className="wa-blank">
-              <p>Selecciona un chat para empezar a escribir.</p>
+              <p>Selecciona un chat para responder al cliente.</p>
             </div>
           ) : (
             <>
               <header className="wa-main-head">
-                <span className="wa-avatar">{initials(active.name)}</span>
+                <ChatAvatar name={active.name} src={avatarFor(active, profiles)} />
                 <div>
                   <strong>{active.name}</strong>
                   <span>{formatChatPhone(active.phone)}</span>
                 </div>
               </header>
               <div className="wa-board" ref={scroller}>
+                {(active.messages || []).length === 0 && (
+                  <p className="wa-empty-side">Esta conversación está vacía. Escribe abajo para responder.</p>
+                )}
                 {(active.messages || []).map((m) => (
-                  <div key={m.id} className={m.direction === "out" ? "wa-msg is-out" : "wa-msg is-in"}>
+                  <div key={m.id || `${m.at}-${m.text}`} className={m.direction === "out" ? "wa-msg is-out" : "wa-msg is-in"}>
                     <p>{m.text}</p>
                     <time>{timeLabel(m.at)}</time>
                   </div>
                 ))}
               </div>
+              {error ? <p className="wa-send-error">{error}</p> : null}
+              {scripts.length > 0 && (
+                <div className="wa-scripts">
+                  {scripts.map((script) => (
+                    <button
+                      key={script.id}
+                      type="button"
+                      title={script.body}
+                      onClick={() => setDraft(script.body)}
+                    >
+                      {script.title}
+                    </button>
+                  ))}
+                </div>
+              )}
               <form className="wa-bar" onSubmit={handleSend}>
                 <input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Escribe un mensaje"
+                  placeholder="Escribe un mensaje al cliente"
+                  autoComplete="off"
                 />
-                <button type="submit" aria-label="Enviar" disabled={!draft.trim()}>
+                <button type="submit" aria-label="Enviar" disabled={!draft.trim() || sending}>
                   <SendIcon size={16} />
                 </button>
               </form>
