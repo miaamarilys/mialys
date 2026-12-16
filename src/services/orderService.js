@@ -1,5 +1,5 @@
-import { supabase, isSupabaseConfigured } from "../config/supabase.js";
 import { applySaleStock } from "./productService.js";
+import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
 
 const ORDERS_STORAGE_KEY = "mialys_orders_data";
 const INVOICE_MIGRATED_KEY = "mialys_orders_invoice_v1";
@@ -99,45 +99,32 @@ function saveLocalOrders(orders) {
   }
 }
 
-/**
- * Obtiene la lista de pedidos (conectado a Supabase PostgreSQL)
- */
 export async function getOrders() {
-  // 1. Intentar cargar desde Supabase vía API
+  if (hasFirebase()) {
+    try {
+      const rows = await listCollection("orders");
+      if (Array.isArray(rows) && rows.length > 0) {
+        const sorted = [...rows].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+        return migrateInvoiceIds(sorted);
+      }
+    } catch (err) {
+      console.warn("Error al cargar pedidos de Firebase:", err);
+    }
+  }
+
   try {
     const res = await fetch("/api/orders");
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data) && data.length > 0) {
-        const migrated = migrateInvoiceIds(data);
-        return migrated;
+        return migrateInvoiceIds(data);
       }
     }
   } catch {}
 
-  // 2. Intentar Supabase Client SDK
-  if (isSupabaseConfigured && supabase) {
-    try {
-      const { data, error } = await supabase
-        .from("orders")
-        .select("*")
-        .order("created_at", { ascending: false });
-
-      if (!error && data && data.length > 0) {
-        return migrateInvoiceIds(data);
-      }
-    } catch (err) {
-      console.warn("Error al cargar pedidos de Supabase, usando respaldo local:", err);
-    }
-  }
-
-  // 3. Respaldo local
   return getLocalOrders();
 }
 
-/**
- * Crea un nuevo pedido y lo guarda en Supabase PostgreSQL
- */
 export async function createOrder({
   customerName,
   customerPhone,
@@ -178,7 +165,12 @@ export async function createOrder({
     created_at: new Date().toISOString(),
   };
 
-  // Guardar en Supabase PostgreSQL vía API
+  try {
+    await saveDoc("orders", newOrder.id, newOrder);
+  } catch (err) {
+    console.warn("Error guardando pedido en Firebase:", err);
+  }
+
   try {
     await fetch("/api/orders", {
       method: "POST",
@@ -186,14 +178,7 @@ export async function createOrder({
       body: JSON.stringify(newOrder),
     });
   } catch (err) {
-    console.warn("Error guardando orden en Supabase API:", err);
-  }
-
-  // Guardar en Supabase SDK si está configurado
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase.from("orders").insert([newOrder]);
-    } catch {}
+    console.warn("Error guardando pedido en API local:", err);
   }
 
   const updated = [newOrder, ...current];
@@ -203,11 +188,13 @@ export async function createOrder({
   return newOrder;
 }
 
-/**
- * Actualiza el estado y datos de envío de un pedido en Supabase PostgreSQL
- */
 export async function updateOrder(id, fields) {
-  // Sincronizar vía API
+  try {
+    await saveDoc("orders", id, fields);
+  } catch (err) {
+    console.warn("Error actualizando pedido en Firebase:", err);
+  }
+
   try {
     await fetch(`/api/orders/${id}`, {
       method: "PUT",
@@ -215,13 +202,7 @@ export async function updateOrder(id, fields) {
       body: JSON.stringify(fields),
     });
   } catch (err) {
-    console.warn("Error actualizando orden en Supabase API:", err);
-  }
-
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase.from("orders").update(fields).eq("id", id);
-    } catch {}
+    console.warn("Error actualizando pedido en API local:", err);
   }
 
   const current = getLocalOrders();

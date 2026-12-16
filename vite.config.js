@@ -10,9 +10,9 @@ delete require.cache[require.resolve("./customerAuth.cjs")];
 delete require.cache[require.resolve("./visits.cjs")];
 const { handleApiRequest } = require("./apiHandler.cjs");
 
-function supabaseApiPlugin() {
+function apiPlugin() {
   return {
-    name: "supabase-api-plugin",
+    name: "mialys-api-plugin",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         if (req.url && req.url.startsWith("/api/")) {
@@ -30,7 +30,7 @@ export default defineConfig(({ mode }) => {
   Object.assign(process.env, env);
 
   return {
-    plugins: [react(), supabaseApiPlugin()],
+    plugins: [react(), apiPlugin()],
     server: {
       host: true,
       port: 5173,

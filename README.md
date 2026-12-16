@@ -1,6 +1,6 @@
 # Mialys Skin
 
-Tienda virtual de belleza y estetica integral construida con **React + Vite** y arquitectura modular por capas con conexion a base de datos PostgreSQL en la nube (Supabase).
+Tienda virtual de belleza y estetica integral construida con **React + Vite** y Firestore de Firebase (lista de usuarios y pedidos pequeña).
 
 ---
 
@@ -10,10 +10,10 @@ Toda la funcionalidad (catalogo dinamico, carrito de compras, gestion de pedidos
 
 ```text
 mialys/
-|-- .env.example              # Plantilla de variables de entorno (Supabase URL y credenciales)
+|-- .env.example              # Plantilla de variables de entorno (Firebase y Google)
 |-- index.html                # Punto de entrada HTML
 |-- vite.config.js            # Configuracion de Vite y plugin de endpoints API
-|-- apiHandler.cjs            # Controlador de endpoints locales y conexion Supabase PostgreSQL
+|-- apiHandler.cjs            # Controlador de endpoints locales (respaldo JSON)
 |-- package.json              # Dependencias y scripts
 |-- public/                   # Recursos estaticos y fotografias de productos
 |   |-- productos/            # Imagenes del catalogo
@@ -22,7 +22,7 @@ mialys/
 |   `-- local/                # Fotografias del local
 `-- src/
     |-- config/
-    |   `-- supabase.js       # Cliente y configuracion de conexion
+    |   `-- firebase.js       # Cliente Firestore y Storage
     |-- db/
     |   `-- schema.sql        # Script SQL completo (tablas, indices y Storage)
     |-- services/
@@ -79,19 +79,12 @@ Abre en tu navegador: **http://localhost:5173**
 
 ---
 
-## Base de Datos (Supabase PostgreSQL)
+## Base de Datos (Firebase)
 
-El proyecto se encuentra conectado a Supabase PostgreSQL. Para configurar un entorno nuevo o sincronizar:
-
-1. Crea tu proyecto en [supabase.com](https://supabase.com).
-2. En el **SQL Editor**, ejecuta el script contenido en `src/db/schema.sql`.
-3. Configura tus variables en `.env` tomando como guia `.env.example`:
-   ```env
-   VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
-   VITE_SUPABASE_ANON_KEY=tu-anon-key-publica
-   VITE_STORAGE_BUCKET=photos
-   ```
-4. El servidor local enlazara automaticamente los endpoints de la API con tu base de datos.
+1. Crea un proyecto en [Firebase Console](https://console.firebase.google.com).
+2. Activa **Firestore** y **Storage**.
+3. Copia la config del SDK web a `.env` (`VITE_FIREBASE_*` en `.env.example`).
+4. En Firestore y Storage, para un catalogo pequeno puedes permitir lectura/escritura mientras pruebas; luego restringe las reglas.
 
 ---
 

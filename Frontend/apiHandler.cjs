@@ -1,12 +1,12 @@
 const { Pool } = require('pg');
 
 const pool = new Pool({
-  host: 'aws-0-ca-central-1.pooler.supabase.com',
-  port: 6543,
-  user: 'postgres.vtqalgngdhiycondfmur',
-  password: '+s266!_mu!JeCkX',
-  database: 'postgres',
-  ssl: { rejectUnauthorized: false },
+  host: process.env.PGHOST || "127.0.0.1",
+  port: Number(process.env.PGPORT || 5432),
+  user: process.env.PGUSER || "postgres",
+  password: process.env.PGPASSWORD || "",
+  database: process.env.PGDATABASE || "postgres",
+  ssl: process.env.PGHOST ? { rejectUnauthorized: false } : false,
   max: 10,
   idleTimeoutMillis: 30000,
 });

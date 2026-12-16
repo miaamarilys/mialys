@@ -1,5 +1,5 @@
-import { supabase, isSupabaseConfigured } from "../config/supabase.js";
 import { products as defaultProducts, featured as defaultFeatured } from "../data/products.js";
+import { hasFirebase, listCollection, removeDoc, saveDoc } from "./firebaseStore.js";
 
 const CUSTOM_CATALOG_KEY = "mialys_custom_catalog";
 
@@ -21,69 +21,45 @@ function saveLocalCustomCatalog(catalog) {
   }
 }
 
-/**
- * Obtiene todos los productos (conectado a Supabase PostgreSQL con fallback local)
- */
+function mapProduct(item) {
+  return {
+    id: item.id,
+    brand: item.brand,
+    name: item.name,
+    category: item.category,
+    badge: item.badge,
+    variant: item.variant,
+    variantLabel: item.variantLabel || item.variant_label || "Línea",
+    label: item.label,
+    price: Number(item.price),
+    stock: Number(item.stock ?? 10),
+    skin: item.skin,
+    description: item.description,
+    hideName: item.hideName ?? item.hide_name,
+    image: item.image || item.image_url || "/carrusel/nube.jpg",
+    paused: Boolean(item.paused),
+    featured: Boolean(item.featured),
+  };
+}
+
 export async function getProducts(includePaused = false) {
   let list = [];
 
-  // 1. Intentar cargar desde Supabase PostgreSQL vía API
-  try {
-    const res = await fetch("/api/products");
-    if (res.ok) {
-      const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        list = data.map((item) => ({
-          id: item.id,
-          brand: item.brand,
-          name: item.name,
-          category: item.category,
-          badge: item.badge,
-          variant: item.variant,
-          variantLabel: item.variant_label || "Línea",
-          label: item.label,
-          price: Number(item.price),
-          stock: Number(item.stock ?? 10),
-          skin: item.skin,
-          description: item.description,
-          hideName: item.hide_name,
-          image: item.image_url || "/carrusel/nube.jpg",
-          paused: Boolean(item.paused),
-          featured: Boolean(item.featured),
-        }));
+  if (hasFirebase()) {
+    try {
+      const rows = await listCollection("products");
+      if (Array.isArray(rows) && rows.length > 0) {
+        list = rows.map(mapProduct);
       }
-    }
-  } catch {
-    // API offline o en build
+    } catch {}
   }
 
-  // 2. Si la API no respondió, intentar cliente Supabase directo
-  if (list.length === 0 && isSupabaseConfigured && supabase) {
+  if (list.length === 0) {
     try {
-      const { data, error } = await supabase
-        .from("products")
-        .select("*")
-        .order("name", { ascending: true });
-
-      if (!error && data && data.length > 0) {
-        list = data.map((item) => ({
-          id: item.id,
-          brand: item.brand,
-          name: item.name,
-          category: item.category,
-          badge: item.badge,
-          variant: item.variant,
-          variantLabel: item.variant_label || "Línea",
-          label: item.label,
-          price: Number(item.price),
-          stock: Number(item.stock ?? 10),
-          skin: item.skin,
-          description: item.description,
-          hideName: item.hide_name,
-          image: item.image_url || "/carrusel/nube.jpg",
-          paused: Boolean(item.paused),
-          featured: Boolean(item.featured),
-        }));
+      const res = await fetch("/api/products");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) list = data.map(mapProduct);
       }
     } catch {}
   }
@@ -98,9 +74,6 @@ export async function getProducts(includePaused = false) {
   return list.filter((p) => !p.paused);
 }
 
-/**
- * Guarda o actualiza un producto en Supabase PostgreSQL
- */
 export async function applySaleStock(items) {
   const qtyById = {};
   for (const item of items || []) {
@@ -128,11 +101,9 @@ export async function applySaleStock(items) {
           body: JSON.stringify({ stock: product.stock }),
         });
       } catch {}
-      if (isSupabaseConfigured && supabase) {
-        try {
-          await supabase.from("products").update({ stock: product.stock }).eq("id", id);
-        } catch {}
-      }
+      try {
+        await saveDoc("products", id, { stock: product.stock });
+      } catch {}
     })
   );
 
@@ -144,7 +115,12 @@ export async function updateProduct(id, updates) {
   const updatedList = all.map((p) => (p.id === id ? { ...p, ...updates } : p));
   saveLocalCustomCatalog(updatedList);
 
-  // Sincronizar con Supabase PostgreSQL vía API
+  try {
+    await saveDoc("products", id, updates);
+  } catch (err) {
+    console.warn("Error actualizando producto en Firebase:", err);
+  }
+
   try {
     await fetch(`/api/products/${id}`, {
       method: "PUT",
@@ -152,21 +128,12 @@ export async function updateProduct(id, updates) {
       body: JSON.stringify(updates),
     });
   } catch (err) {
-    console.warn("Error sincronizando actualización con Supabase:", err);
-  }
-
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase.from("products").update(updates).eq("id", id);
-    } catch {}
+    console.warn("Error sincronizando producto en API local:", err);
   }
 
   return updatedList;
 }
 
-/**
- * Crea un nuevo producto en Supabase PostgreSQL
- */
 export async function createProduct(newProduct) {
   const all = await getProducts(true);
   const id = newProduct.id || `prod-${Date.now()}`;
@@ -183,7 +150,12 @@ export async function createProduct(newProduct) {
   const updatedList = [productWithId, ...all];
   saveLocalCustomCatalog(updatedList);
 
-  // Sincronizar con Supabase PostgreSQL vía API
+  try {
+    await saveDoc("products", id, productWithId);
+  } catch (err) {
+    console.warn("Error creando producto en Firebase:", err);
+  }
+
   try {
     await fetch("/api/products", {
       method: "POST",
@@ -191,13 +163,7 @@ export async function createProduct(newProduct) {
       body: JSON.stringify(productWithId),
     });
   } catch (err) {
-    console.warn("Error creando producto en Supabase:", err);
-  }
-
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase.from("products").insert([productWithId]);
-    } catch {}
+    console.warn("Error creando producto en API local:", err);
   }
 
   return updatedList;
@@ -228,24 +194,21 @@ export async function toggleProductFeatured(id) {
   return updateProduct(id, { featured: !isCurrentlyFeatured });
 }
 
-/**
- * Elimina un producto de Supabase PostgreSQL
- */
 export async function deleteProduct(id) {
   const all = await getProducts(true);
   const updatedList = all.filter((p) => p.id !== id);
   saveLocalCustomCatalog(updatedList);
 
   try {
-    await fetch(`/api/products/${id}`, { method: "DELETE" });
+    await removeDoc("products", id);
   } catch (err) {
-    console.warn("Error al eliminar producto en Supabase:", err);
+    console.warn("Error al eliminar producto en Firebase:", err);
   }
 
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase.from("products").delete().eq("id", id);
-    } catch {}
+  try {
+    await fetch(`/api/products/${id}`, { method: "DELETE" });
+  } catch (err) {
+    console.warn("Error al eliminar producto en API local:", err);
   }
 
   return updatedList;

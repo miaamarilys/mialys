@@ -1,3 +1,5 @@
+import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
+
 const CUSTOMER_KEY = "mialys_customer";
 const CUSTOMER_EVENT = "mialys-customer";
 const STAFF_STORE_KEY = "mialys_staff_store";
@@ -60,8 +62,21 @@ export function getCustomer() {
 }
 
 export function setCustomer(user) {
-  if (user) localStorage.setItem(CUSTOMER_KEY, JSON.stringify(user));
-  else localStorage.removeItem(CUSTOMER_KEY);
+  if (user) {
+    localStorage.setItem(CUSTOMER_KEY, JSON.stringify(user));
+    if (user.id && hasFirebase()) {
+      saveDoc("customers", user.id, {
+        id: user.id,
+        name: user.name || "",
+        phone: user.phone || "",
+        email: user.email || "",
+        picture: user.picture || "",
+        role: user.role || "customer",
+        googleId: Boolean(user.googleId),
+        createdAt: user.createdAt || new Date().toISOString(),
+      }).catch(() => {});
+    }
+  } else localStorage.removeItem(CUSTOMER_KEY);
   window.dispatchEvent(new Event(CUSTOMER_EVENT));
 }
 
@@ -152,6 +167,12 @@ function actorQuery(actorEmail) {
 }
 
 export async function listAccounts(actorEmail) {
+  if (hasFirebase()) {
+    try {
+      const rows = await listCollection("customers");
+      if (Array.isArray(rows) && rows.length) return rows;
+    } catch {}
+  }
   const res = await fetch(`/api/auth/accounts?actorEmail=${actorQuery(actorEmail)}`);
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) return [];
