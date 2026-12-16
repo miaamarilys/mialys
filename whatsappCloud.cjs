@@ -273,7 +273,7 @@ async function handleWhatsApp(req, res, url) {
     if (convo) {
       const inbound = [...(convo.messages || [])].reverse().find((msg) => msg.direction === "in");
       convo.unread = 0;
-      convo.lastReadAt = inbound?.at || new Date().toISOString();
+      convo.lastReadAt = body.lastReadAt || inbound?.at || new Date().toISOString();
       writeConversations(list);
     }
     json(res, 200, { ok: true, conversation: convo || null });

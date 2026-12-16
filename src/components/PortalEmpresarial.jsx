@@ -20,7 +20,7 @@ import {
   visitsForBucket,
 } from "../services/visitService.js";
 import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
-import { subscribeChats, unreadCount } from "../services/chatService.js";
+import { getLocalConversations, subscribeChats, totalUnread } from "../services/chatService.js";
 import WhatsAppInbox from "./WhatsAppInbox.jsx";
 import ChatScriptsPage from "./ChatScriptsPage.jsx";
 import { BRAND_FILTERS } from "../data/products.js";
@@ -160,7 +160,9 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
   }
 
   const [activeTab, setActiveTab] = useState(() => readPortalTab());
-  const [navMin, setNavMin] = useState(() => localStorage.getItem("mialys_nav_min") === "true");
+  const [navMin, setNavMin] = useState(
+    () => window.innerWidth > 860 && localStorage.getItem("mialys_nav_min") === "true"
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [orderFiltersOpen, setOrderFiltersOpen] = useState(false);
   const [catalogFiltersOpen, setCatalogFiltersOpen] = useState(false);
@@ -328,13 +330,18 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;
-    async function refreshChatBadge() {
-      const list = await getWhatsAppConversations().catch(() => []);
-      setChatUnread((list || []).reduce((sum, convo) => sum + unreadCount(convo), 0));
+    function paintBadge() {
+      setChatUnread(totalUnread(getLocalConversations()));
     }
+    async function refreshChatBadge() {
+      paintBadge();
+      await getWhatsAppConversations().catch(() => []);
+      paintBadge();
+    }
+    paintBadge();
+    const timer = window.setInterval(refreshChatBadge, 4000);
+    const stop = subscribeChats(paintBadge);
     refreshChatBadge();
-    const timer = window.setInterval(refreshChatBadge, 2500);
-    const stop = subscribeChats(refreshChatBadge);
     return () => {
       window.clearInterval(timer);
       stop();
@@ -1360,7 +1367,15 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
     });
   }
 
-  if (!isAuthenticated) return null;
+  if (!isAuthenticated) {
+    return (
+      <div className="portal-layout">
+        <main className="portal-main">
+          <p className="portal-loading">Abriendo el panel…</p>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className={`portal-layout${navMin ? " is-nav-min" : ""}${mobileNavOpen ? " is-mobile-nav" : ""}`}>

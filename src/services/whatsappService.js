@@ -3,6 +3,7 @@ import {
   chatPhone,
   getLocalConversations,
   mergeConversations,
+  setChatReadAt,
   setLocalConversations,
 } from "./chatService.js";
 import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
@@ -46,17 +47,23 @@ export async function sendWhatsAppMessage({ to, text, name, source, direction = 
 export async function markChatRead(phone) {
   const id = chatPhone(phone);
   if (!id) return getLocalConversations();
+  const readAt = setChatReadAt(id);
   const local = getLocalConversations().map((convo) => {
     if (chatPhone(convo.phone) !== id) return convo;
-    const inbound = [...(convo.messages || [])].reverse().find((msg) => msg.direction === "in");
-    return { ...convo, unread: 0, lastReadAt: inbound?.at || new Date().toISOString() };
+    return { ...convo, unread: 0, lastReadAt: readAt };
   });
   setLocalConversations(local);
+  const saved = local.find((convo) => chatPhone(convo.phone) === id);
+  if (hasFirebase() && saved?.phone) {
+    try {
+      await saveDoc("chats", saved.phone, { unread: 0, lastReadAt: readAt });
+    } catch {}
+  }
   try {
     await fetch("/api/whatsapp/read", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: id }),
+      body: JSON.stringify({ phone: id, lastReadAt: readAt }),
     });
   } catch {}
   return local;
@@ -78,7 +85,7 @@ export async function getWhatsAppConversations() {
       if (Array.isArray(data.conversations)) remote = [...remote, ...data.conversations];
     }
   } catch {}
-  const merged = mergeConversations(local, remote);
-  setLocalConversations(merged);
-  return merged;
+  const merged = mergeConversations(getLocalConversations(), remote);
+  setLocalConversations(merged, false);
+  return getLocalConversations();
 }

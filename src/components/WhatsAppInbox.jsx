@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getWhatsAppConversations, markChatRead, sendWhatsAppMessage } from "../services/whatsappService.js";
-import { chatPhone, formatChatPhone, lastPreview, subscribeChats, unreadCount } from "../services/chatService.js";
+import { chatPhone, formatChatPhone, lastPreview, setChatReadAt, subscribeChats, unreadCount } from "../services/chatService.js";
 import { activeChatScripts, subscribeChatScripts } from "../services/chatScriptService.js";
 import { getPortalOperator, listAccounts } from "../services/customerAuth.js";
 import { SendIcon } from "./Icons.jsx";
@@ -60,12 +60,34 @@ export default function WhatsAppInbox() {
   const [error, setError] = useState("");
   const [scripts, setScripts] = useState(() => activeChatScripts());
   const [profiles, setProfiles] = useState([]);
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth <= 1100);
   const scroller = useRef(null);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 1100px)");
+    const sync = () => setNarrow(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
 
   async function loadAll() {
     const list = await getWhatsAppConversations();
-    setConversations(list);
-    setActivePhone((current) => chatPhone(current) || list[0]?.phone || "");
+    const unique = [];
+    const seen = new Set();
+    list.forEach((convo) => {
+      const phone = chatPhone(convo.phone);
+      if (!phone || seen.has(phone)) return;
+      seen.add(phone);
+      unique.push({ ...convo, phone });
+    });
+    setConversations(unique);
+    setActivePhone((current) => {
+      const open = chatPhone(current);
+      if (open && unique.some((row) => chatPhone(row.phone) === open)) return open;
+      if (typeof window !== "undefined" && window.innerWidth <= 1100) return "";
+      return unique[0]?.phone || "";
+    });
   }
 
   useEffect(() => {
@@ -99,9 +121,8 @@ export default function WhatsAppInbox() {
   useEffect(() => {
     const phone = chatPhone(activePhone);
     if (!phone) return;
-    if (unreadCount(active) <= 0) return;
     markChatRead(phone);
-  }, [activePhone, active]);
+  }, [activePhone]);
 
   async function handleSend(e) {
     e.preventDefault();
@@ -130,7 +151,11 @@ export default function WhatsAppInbox() {
 
   return (
     <div className="portal-view wa-page">
-      <div className="wa-app">
+      <div
+        className={`wa-app${narrow ? " is-narrow" : ""}${narrow && activePhone ? " is-thread" : ""}${
+          narrow && !activePhone ? " is-list" : ""
+        }`}
+      >
         <aside className="wa-sidebar">
           <div className="wa-side-head">
             <h2>Chats</h2>
@@ -147,14 +172,17 @@ export default function WhatsAppInbox() {
             )}
             {filtered.map((c) => (
               <button
-                key={c.phone}
+                key={chatPhone(c.phone)}
                 type="button"
                 className={chatPhone(c.phone) === chatPhone(activePhone) ? "wa-row is-active" : "wa-row"}
                 onClick={() => {
                   const phone = chatPhone(c.phone);
+                  const readAt = setChatReadAt(phone);
                   setActivePhone(phone);
                   setConversations((list) =>
-                    list.map((row) => (chatPhone(row.phone) === phone ? { ...row, unread: 0 } : row))
+                    list.map((row) =>
+                      chatPhone(row.phone) === phone ? { ...row, unread: 0, lastReadAt: readAt } : row
+                    )
                   );
                   markChatRead(phone);
                 }}
@@ -183,6 +211,14 @@ export default function WhatsAppInbox() {
           ) : (
             <>
               <header className="wa-main-head">
+                <button
+                  type="button"
+                  className="wa-back"
+                  aria-label="Volver a chats"
+                  onClick={() => setActivePhone("")}
+                >
+                  ‹
+                </button>
                 <ChatAvatar name={active.name} src={avatarFor(active, profiles)} />
                 <div>
                   <strong>{active.name}</strong>
