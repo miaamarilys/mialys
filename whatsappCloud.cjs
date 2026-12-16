@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { firestoreSaveDoc, firestoreList } = require("./firestoreRest.cjs");
 
 loadEnvFile();
 
@@ -67,6 +68,37 @@ function readConversations() {
 function writeConversations(list) {
   ensureStoreDir();
   fs.writeFileSync(STORE_PATH, JSON.stringify(list, null, 2), "utf8");
+  Promise.all((list || []).map((convo) => firestoreSaveDoc("chats", String(convo.phone), convo))).catch(() => {});
+}
+
+async function mergeRemoteConversations() {
+  const remote = await firestoreList("chats");
+  if (!remote.length) return readConversations();
+  const map = new Map();
+  [...remote, ...readConversations()].forEach((convo) => {
+    if (!convo?.phone) return;
+    const current = map.get(convo.phone);
+    if (!current) {
+      map.set(convo.phone, convo);
+      return;
+    }
+    const messages = [...(current.messages || []), ...(convo.messages || [])];
+    const seen = new Set();
+    map.set(convo.phone, {
+      ...current,
+      ...convo,
+      messages: messages.filter((msg) => {
+        const key = msg.id || `${msg.direction}|${msg.text}|${msg.at}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }),
+    });
+  });
+  const merged = [...map.values()];
+  ensureStoreDir();
+  fs.writeFileSync(STORE_PATH, JSON.stringify(merged, null, 2), "utf8");
+  return merged;
 }
 
 function upsertMessage({ phone, name, text, direction, source, avatar }) {
@@ -195,7 +227,7 @@ async function handleWhatsApp(req, res, url) {
   }
 
   if (pathName === "/api/whatsapp/conversations" && method === "GET") {
-    json(res, 200, { conversations: readConversations() });
+    json(res, 200, { conversations: await mergeRemoteConversations() });
     return true;
   }
 

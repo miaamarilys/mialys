@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { firestoreSaveDoc, firestoreList } = require("./firestoreRest.cjs");
 
 const TZ = "America/Guayaquil";
 const STORE_PATH = process.env.VERCEL
@@ -30,9 +31,20 @@ function readStore() {
   }
 }
 
+async function hydrateStore() {
+  const local = readStore();
+  const remote = (await firestoreList("visits"))[0];
+  if (!remote) return local;
+  return {
+    byHour: { ...(remote.byHour || {}), ...local.byHour },
+    byDay: { ...(remote.byDay || {}), ...local.byDay },
+  };
+}
+
 function writeStore(store) {
   ensureDir();
   fs.writeFileSync(STORE_PATH, JSON.stringify(store), "utf8");
+  firestoreSaveDoc("visits", "summary", store).catch(() => {});
 }
 
 function tzParts(value = new Date()) {
@@ -225,7 +237,7 @@ async function handleVisits(req, res, url) {
         hour: "00",
       };
     }
-    const store = readStore();
+    const store = await hydrateStore();
     const series = buildSeries(store, view, refParts);
     res.end(
       JSON.stringify({

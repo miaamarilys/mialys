@@ -4,6 +4,7 @@ const { handleWhatsApp } = require("./whatsappCloud.cjs");
 const { handlePayments } = require("./payphone.cjs");
 const { handleCustomerAuth } = require("./customerAuth.cjs");
 const { handleVisits } = require("./visits.cjs");
+const { firestoreSaveDoc, firestoreList } = require("./firestoreRest.cjs");
 
 function dataPath(name) {
   const dir = process.env.VERCEL ? path.join("/tmp") : path.join(__dirname, ".data");
@@ -26,6 +27,33 @@ function writeJson(name, data) {
   const dir = path.dirname(file);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data, null, 2), "utf8");
+  persistJsonToFirestore(name, data).catch(() => {});
+}
+
+function collectionForFile(name) {
+  if (name === "products.json") return "products";
+  if (name === "orders.json") return "orders";
+  if (name === "contacts.json") return "contacts";
+  if (name === "coupons.json") return "coupons";
+  if (name === "settings.json") return "settings";
+  return "";
+}
+
+async function persistJsonToFirestore(name, data) {
+  const collection = collectionForFile(name);
+  if (!collection) return;
+  if (collection === "settings") {
+    await firestoreSaveDoc("settings", "default", data && typeof data === "object" ? data : {});
+    return;
+  }
+  const list = Array.isArray(data) ? data : [];
+  await Promise.all(
+    list.map((item) => {
+      const id = item.id || item.code || item.phone;
+      if (!id) return Promise.resolve();
+      return firestoreSaveDoc(collection, String(id), item);
+    })
+  );
 }
 
 function readList(name) {
