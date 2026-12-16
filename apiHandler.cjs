@@ -90,9 +90,19 @@ function readBody(req) {
   });
 }
 
+function requestUrl(req) {
+  const raw = String(req.url || "/");
+  const host = String(req.headers?.host || "localhost").split(",")[0].trim() || "localhost";
+  try {
+    return new URL(raw, `https://${host}`);
+  } catch {
+    return new URL(`https://localhost${raw.startsWith("/") ? raw : `/${raw}`}`);
+  }
+}
+
 async function handleApiRequest(req, res) {
-  const url = new URL(req.url, "http://localhost");
-  const pathName = url.pathname;
+  const url = requestUrl(req);
+  const pathName = url.pathname.replace(/\/+$/, "") || "/";
   const method = req.method;
 
   res.setHeader("Content-Type", "application/json");
