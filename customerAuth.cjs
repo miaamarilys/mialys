@@ -11,7 +11,7 @@ function ensureDir() {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
-function readUsers() {
+function readLocalUsers() {
   try {
     if (!fs.existsSync(STORE_PATH)) return [];
     const parsed = JSON.parse(fs.readFileSync(STORE_PATH, "utf8"));
@@ -21,9 +21,125 @@ function readUsers() {
   }
 }
 
-function writeUsers(list) {
+function firebaseProject() {
+  return (process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || "").trim();
+}
+
+function firebaseKey() {
+  return (process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || "").trim();
+}
+
+function customerDocId(user) {
+  if (user?.email) return `e_${String(user.email).toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
+  if (user?.googleId) return `g_${user.googleId}`;
+  if (user?.phone) return `p_${user.phone}`;
+  return String(user?.id || `cus-${Date.now()}`);
+}
+
+function toFirestoreFields(obj) {
+  const fields = {};
+  Object.entries(obj || {}).forEach(([key, value]) => {
+    if (value === undefined || value === null) return;
+    if (value === "" && ["phone", "salt", "passHash"].includes(key)) return;
+    if (typeof value === "boolean") fields[key] = { booleanValue: value };
+    else fields[key] = { stringValue: String(value) };
+  });
+  return { fields };
+}
+
+function fromFirestoreDoc(doc) {
+  const out = {};
+  Object.entries(doc.fields || {}).forEach(([key, value]) => {
+    out[key] = value.stringValue ?? (value.booleanValue !== undefined ? value.booleanValue : "");
+  });
+  return out;
+}
+
+function mergeUserLists(...lists) {
+  const map = new Map();
+  lists.flat().forEach((user) => {
+    if (!user) return;
+    const key =
+      (user.email && String(user.email).toLowerCase()) ||
+      user.googleId ||
+      user.phone ||
+      user.id;
+    if (!key) return;
+    const current = map.get(key);
+    if (!current) {
+      map.set(key, { ...user });
+      return;
+    }
+    map.set(key, {
+      ...current,
+      ...user,
+      phone: user.phone || current.phone,
+      passHash: user.passHash || current.passHash,
+      salt: user.salt || current.salt,
+      picture: user.picture || current.picture,
+      googleId: user.googleId || current.googleId,
+      name: user.name || current.name,
+    });
+  });
+  return [...map.values()];
+}
+
+async function firestoreListCustomers() {
+  const project = firebaseProject();
+  const key = firebaseKey();
+  if (!project || !key) return [];
+  try {
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/customers?key=${encodeURIComponent(key)}`
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    return (data.documents || []).map(fromFirestoreDoc).filter((user) => user.email || user.phone || user.id);
+  } catch {
+    return [];
+  }
+}
+
+async function firestoreSaveUser(user) {
+  const project = firebaseProject();
+  const key = firebaseKey();
+  if (!project || !key || !user) return;
+  const id = customerDocId(user);
+  try {
+    await fetch(
+      `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/customers/${id}?key=${encodeURIComponent(key)}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          toFirestoreFields({
+            id: user.id || id,
+            name: user.name || "",
+            phone: user.phone || "",
+            email: user.email || "",
+            picture: user.picture || "",
+            googleId: user.googleId || "",
+            salt: user.salt || "",
+            passHash: user.passHash || "",
+            role: normalizeRole(user.role),
+            createdAt: user.createdAt || new Date().toISOString(),
+          })
+        ),
+      }
+    );
+  } catch {}
+}
+
+async function readUsers() {
+  const local = readLocalUsers();
+  const remote = await firestoreListCustomers();
+  return mergeUserLists(local, remote);
+}
+
+async function writeUsers(list) {
   ensureDir();
   fs.writeFileSync(STORE_PATH, JSON.stringify(list, null, 2), "utf8");
+  await Promise.all((list || []).map((user) => firestoreSaveUser(user)));
 }
 
 function normalizePhone(phone) {
@@ -123,7 +239,7 @@ async function handleCustomerAuth(req, res, url) {
       json(res, 400, { ok: false, error: "Nombre, teléfono y una clave de al menos 4 caracteres." });
       return true;
     }
-    const users = readUsers();
+    const users = await readUsers();
     if (users.some((u) => u.phone === phone || (email && u.email === email))) {
       json(res, 409, { ok: false, error: "Ya existe una cuenta con ese teléfono o correo. Inicia sesión." });
       return true;
@@ -140,7 +256,7 @@ async function handleCustomerAuth(req, res, url) {
       role: "customer",
     };
     users.push(user);
-    writeUsers(users);
+    await writeUsers(users);
     json(res, 200, { ok: true, user: publicUser(user) });
     return true;
   }
@@ -154,7 +270,7 @@ async function handleCustomerAuth(req, res, url) {
       json(res, 400, { ok: false, error: "Necesitas teléfono y una clave de al menos 4 caracteres." });
       return true;
     }
-    const users = readUsers();
+    const users = await readUsers();
     const user = findUserByEmail(users, email);
     if (!user) {
       json(res, 404, { ok: false, error: "No se encontró esa cuenta de Google." });
@@ -168,7 +284,7 @@ async function handleCustomerAuth(req, res, url) {
     user.phone = phone;
     user.salt = crypto.randomBytes(16).toString("hex");
     user.passHash = hashPassword(password, user.salt);
-    writeUsers(users);
+    await writeUsers(users);
     json(res, 200, { ok: true, user: publicUser(user) });
     return true;
   }
@@ -201,7 +317,7 @@ async function handleCustomerAuth(req, res, url) {
       const email = String(payload.email).toLowerCase();
       const name = String(payload.name || email.split("@")[0]).trim();
       const picture = String(payload.picture || "").trim();
-      const users = readUsers();
+      const users = await readUsers();
       let user = users.find((u) => u.googleId === payload.sub || (u.email && u.email === email));
       if (!user) {
         user = {
@@ -217,7 +333,7 @@ async function handleCustomerAuth(req, res, url) {
           role: "customer",
         };
         users.push(user);
-        writeUsers(users);
+        await writeUsers(users);
       } else {
         let changed = false;
         if (!user.googleId) {
@@ -236,7 +352,7 @@ async function handleCustomerAuth(req, res, url) {
           user.role = "customer";
           changed = true;
         }
-        if (changed) writeUsers(users);
+        if (changed) await writeUsers(users);
       }
       json(res, 200, { ok: true, user: publicUser(user) });
     } catch {
@@ -250,7 +366,7 @@ async function handleCustomerAuth(req, res, url) {
     const login = String(body.login || body.email || body.phone || "").trim().toLowerCase();
     const password = String(body.password || "");
     const phone = normalizePhone(body.login || body.phone || "");
-    const users = readUsers();
+    const users = await readUsers();
     const user = users.find(
       (u) =>
         (phone && u.phone === phone) ||
@@ -277,7 +393,7 @@ async function handleCustomerAuth(req, res, url) {
   }
 
   if (pathName === "/api/auth/accounts" && method === "GET") {
-    const users = readUsers();
+    const users = await readUsers();
     const actorEmail = String(url.searchParams.get("actorEmail") || "").trim().toLowerCase();
     if (!isStaffRole(actorRole(users, actorEmail))) {
       json(res, 403, { ok: false, error: "No tienes acceso a las cuentas." });
@@ -296,7 +412,7 @@ async function handleCustomerAuth(req, res, url) {
 
   if (pathName === "/api/auth/accounts" && method === "PATCH") {
     const body = await readBody(req);
-    const users = readUsers();
+    const users = await readUsers();
     const actorEmail = String(body.actorEmail || "").trim().toLowerCase();
     if (actorRole(users, actorEmail) !== "super_admin") {
       json(res, 403, { ok: false, error: "Solo la super administradora puede editar cuentas." });
@@ -317,14 +433,14 @@ async function handleCustomerAuth(req, res, url) {
     if (body.email !== undefined) user.email = String(body.email || "").trim().toLowerCase();
     if (body.phone !== undefined) user.phone = normalizePhone(body.phone);
     user.role = nextRole;
-    writeUsers(users);
+    await writeUsers(users);
     json(res, 200, { ok: true, user: publicUser(user) });
     return true;
   }
 
   if (pathName === "/api/auth/accounts" && method === "DELETE") {
     const body = await readBody(req);
-    const users = readUsers();
+    const users = await readUsers();
     const actorEmail = String(body.actorEmail || "").trim().toLowerCase();
     if (actorRole(users, actorEmail) !== "super_admin") {
       json(res, 403, { ok: false, error: "Solo la super administradora puede eliminar cuentas." });
@@ -344,7 +460,7 @@ async function handleCustomerAuth(req, res, url) {
       json(res, 403, { ok: false, error: "Debe quedar al menos una super administradora." });
       return true;
     }
-    writeUsers(users.filter((entry) => entry.id !== userId));
+    await writeUsers(users.filter((entry) => entry.id !== userId));
     json(res, 200, { ok: true });
     return true;
   }

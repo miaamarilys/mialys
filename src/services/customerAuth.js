@@ -61,18 +61,25 @@ export function getCustomer() {
   return null;
 }
 
+function customerDocId(user) {
+  if (user?.email) return `e_${String(user.email).toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
+  if (user?.phone) return `p_${user.phone}`;
+  return String(user?.id || "");
+}
+
 export function setCustomer(user) {
   if (user) {
     localStorage.setItem(CUSTOMER_KEY, JSON.stringify(user));
-    if (user.id && hasFirebase()) {
-      saveDoc("customers", user.id, {
-        id: user.id,
+    const docId = customerDocId(user);
+    if (docId && hasFirebase()) {
+      saveDoc("customers", docId, {
+        id: user.id || docId,
         name: user.name || "",
         phone: user.phone || "",
         email: user.email || "",
         picture: user.picture || "",
         role: user.role || "customer",
-        googleId: Boolean(user.googleId),
+        googleId: user.googleId ? String(user.googleId) : "",
         createdAt: user.createdAt || new Date().toISOString(),
       }).catch(() => {});
     }
@@ -116,8 +123,25 @@ export async function loginWithGoogle(credential) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo entrar con Google" };
-  setCustomer(data.user);
-  return { ok: true, user: data.user };
+  let user = data.user;
+  if (hasFirebase() && user?.email && !user.phone) {
+    try {
+      const rows = await listCollection("customers");
+      const found = (rows || []).find(
+        (row) => String(row.email || "").toLowerCase() === String(user.email).toLowerCase() && row.phone
+      );
+      if (found) {
+        user = {
+          ...user,
+          phone: found.phone,
+          name: user.name || found.name,
+          needsPhone: false,
+        };
+      }
+    } catch {}
+  }
+  setCustomer(user);
+  return { ok: true, user };
 }
 
 export async function getGoogleClientId() {
