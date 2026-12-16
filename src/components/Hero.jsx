@@ -1,6 +1,4 @@
 import { useEffect, useState } from "react";
-import { SparklesIcon } from "./Icons.jsx";
-
 const SLIDES = [
   { src: "/carrusel/nube.jpg", alt: "Crema corporal Natura Tododia, fresa y vainilla dorada" },
   { src: "/productos/crema-avellana-casis.jpg", alt: "Crema corporal Natura Tododia, avellana y casis" },
@@ -43,7 +41,7 @@ export default function Hero() {
       </div>
 
       <div className="hero-copy">
-        <p className="hero-kicker">Cuida tu belleza,</p>
+        <p className="hero-kicker">Tienda, promociones y reservas</p>
         <h1>
           <span className="hero-script">realza tu esencia</span>
           <svg className="hero-heart" viewBox="0 0 32 32" aria-hidden="true">
@@ -57,19 +55,21 @@ export default function Hero() {
           </svg>
         </h1>
         <p className="lede">
-          Cremas, perfumes, desodorantes y mucho más,
+          Compra productos de varias marcas, mira las promociones
           <br />
-          todo en un solo lugar.
+          y reserva tratamientos de piel o exfoliaciones.
         </p>
         <div className="hero-actions">
-          <a className="btn btn-pill" href="#catalogo">
-            Explora ahora <span aria-hidden="true">→</span>
+          <a className="btn btn-pill" href="/catalogo">
+            Ver catálogo <span aria-hidden="true">→</span>
           </a>
-          <span className="hero-trust-tag"><SparklesIcon size={14} /> Cosméticos 100% originales</span>
+          <a className="btn btn-ghost" href="#reservas">
+            Reservar tratamiento
+          </a>
         </div>
       </div>
 
-      <div className="hero-dots" role="tablist" aria-label="Cremas Natura">
+      <div className="hero-dots" role="tablist" aria-label="Productos destacados">
         {SLIDES.map((slide, slideIndex) => (
           <button
             key={slide.src}

@@ -67,7 +67,7 @@ export default function Featured({ onAdd, onOpenCatalog, onSelectProduct }) {
               </svg>
             </h2>
             <p className="featured-subtitle">
-              Los favoritos de nuestra comunidad para el cuidado diario, nutrición y bienestar de tu piel.
+              Favoritos del catálogo: varias marcas, cuidado diario y tratamientos para la piel.
             </p>
           </div>
           <button
@@ -122,10 +122,10 @@ export default function Featured({ onAdd, onOpenCatalog, onSelectProduct }) {
           <div className="promo-banner-text">
             <span className="promo-banner-tag">Promoción Especial de Temporada</span>
             <h3>
-              Descubre nuestras mejores ofertas y rituales de belleza
+              Ofertas de productos y tratamientos para la piel
             </h3>
             <p>
-              Productos 100% originales Natura y Avon. Aprovecha <strong>Envío Gratis</strong> en compras superiores a $35 y <strong>10% de descuento</strong> con el cupón <code>BIENVENIDA10</code>.
+              Varias marcas de belleza y promociones de tratamientos: piel, exfoliaciones y más. Aprovecha <strong>Envío Gratis</strong> en compras superiores a $35 y <strong>10% de descuento</strong> con el cupón <code>BIENVENIDA10</code>.
             </p>
             <div className="promo-banner-actions">
               <button
@@ -142,7 +142,7 @@ export default function Featured({ onAdd, onOpenCatalog, onSelectProduct }) {
           <div className="promo-banner-media">
             <img
               src="/productos/natura-set-avellana-cassis.png"
-              alt="Set de Cuidado Diario Natura"
+              alt="Set de cuidado diario para la piel"
               loading="lazy"
             />
           </div>

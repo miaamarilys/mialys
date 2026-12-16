@@ -69,19 +69,6 @@ const PAYMENTS = [
     ],
     Icon: WalletIcon,
   },
-  {
-    id: "paypal",
-    label: "PayPal",
-    title: "Paga con PayPal",
-    note: "PayPal no se cobra en esta página. Dejas tu correo y te escribimos por WhatsApp para coordinar el pago.",
-    submit: "Solicitar pago por PayPal",
-    fields: [
-      { name: "paypal", label: "Correo de tu cuenta PayPal", type: "email", autoComplete: "email", full: true },
-      NAME,
-      PHONE,
-    ],
-    Icon: PaypalIcon,
-  },
 ];
 
 const FAQS_DATA = [
@@ -91,7 +78,7 @@ const FAQS_DATA = [
     categoryLabel: "Envíos y Despacho",
     highlight: "Envío gratis desde $35",
     question: "¿A qué ciudades de Ecuador realizan envíos y cuál es el costo?",
-    answer: "Llegamos a todas las provincias y cantones de Ecuador a través de Servientrega y Laar Courier. La tarifa estándar es de $4.50 a cualquier destino del país, y el envío es totalmente GRATIS en todas las compras a partir de $35.",
+    answer: "Llegamos a todo Ecuador. El envío a Quito es $3.50; fuera de Quito se suma $2.50. Desde $35 el envío queda gratis a todo el país. Te enviamos la guía por WhatsApp.",
   },
   {
     id: "envio-2",
@@ -114,7 +101,7 @@ const FAQS_DATA = [
     categoryLabel: "Productos y Calidad",
     highlight: "100% Original Garantizado",
     question: "¿Los cosméticos, cremas y perfumes son 100% originales?",
-    answer: "Sí, todos nuestros productos son completamente originales, nuevos y sellados de fábrica. Trabajamos directamente con marcas reconocidas como Natura, Avon, Chronos y Tododia, garantizando fórmulas auténticas y fechas de caducidad vigentes.",
+    answer: "Sí, todos nuestros productos son originales, nuevos y sellados. Mialys Skin no es tienda de una sola marca: reunimos varias líneas de belleza y también tratamientos (piel, exfoliaciones y promociones de estética). Cada ficha indica la marca de ese producto.",
   },
   {
     id: "prod-2",
@@ -131,11 +118,18 @@ const FAQS_DATA = [
     answer: "Por ahora vendemos en línea y enviamos a todo el país. Elige tus productos en el catálogo y coordinamos el pago y el envío por WhatsApp.",
   },
   {
+    id: "prod-4",
+    category: "productos",
+    categoryLabel: "Productos y Calidad",
+    question: "¿Puedo reservar un tratamiento desde la página?",
+    answer: "Sí. En Tratamientos eliges limpieza, exfoliación u otro ritual, dejas nombre, teléfono, fecha y hora. La reserva llega al portal para confirmarla. No es solo vitrina: también se administran promociones y reservas.",
+  },
+  {
     id: "pago-1",
     category: "pagos",
     categoryLabel: "Pagos y Seguridad",
     question: "¿Qué métodos de pago tienen disponibles?",
-    answer: "Puedes pagar con tarjeta de forma segura en PayPhone (Visa, Mastercard, Diners), transferir con Deuna, coordinar PayPal o pagar contra entrega. El número de tarjeta no se escribe en la tienda.",
+    answer: "Puedes pagar sin crear cuenta: tarjeta en PayPhone (Visa, Mastercard, Diners), transferencia Deuna o contra entrega. El total del carrito ya muestra el envío. El número de tarjeta no se escribe en la tienda.",
   },
   {
     id: "pago-2",
@@ -231,7 +225,7 @@ function Business({ onClose }) {
               <TruckIcon /> Envíos a todo el país
             </li>
             <li>
-              <CheckIcon /> Productos 100% originales
+              <CheckIcon /> Varias marcas y tratamientos
             </li>
           </ul>
         </div>
@@ -633,7 +627,7 @@ function Faq({ onClose }) {
           <input
             type="text"
             className="faq-search-input"
-            placeholder="Buscar por palabra clave (ej. envío gratis, tarjetas, Natura, cambios)..."
+            placeholder="Buscar por palabra clave (ej. envío gratis, tratamientos, cambios)..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />

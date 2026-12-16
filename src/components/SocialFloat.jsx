@@ -21,7 +21,7 @@ const LINKS = [
   { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/mialysskin" },
 ];
 
-export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = false }) {
+export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = false, chatTick = 0 }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [chatOpen, setChatOpen] = useState(Boolean(forceChatOpen && customer));
@@ -58,6 +58,12 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
       setOpen(false);
     }
   }, [forceChatOpen, customer]);
+
+  useEffect(() => {
+    if (!chatTick) return;
+    setChatOpen(true);
+    setOpen(false);
+  }, [chatTick]);
 
   useEffect(() => {
     loadThread(customer);

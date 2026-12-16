@@ -27,6 +27,7 @@ export default function CardPaymentModal({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const [taxId, setTaxId] = useState("");
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState("");
   const [completedOrder, setCompletedOrder] = useState(null);
@@ -79,10 +80,6 @@ export default function CardPaymentModal({
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!customer) {
-      setError("Debes iniciar sesión para continuar con la compra.");
-      return;
-    }
     if (!name.trim()) {
       setError("Escribe tu nombre y apellido.");
       return;
@@ -95,12 +92,18 @@ export default function CardPaymentModal({
       setError("Escribe la dirección completa de entrega (calle, número y ciudad).");
       return;
     }
+    const taxDigits = taxId.replace(/\D/g, "");
+    if (taxDigits && taxDigits.length !== 10 && taxDigits.length !== 13) {
+      setError("La cédula tiene 10 dígitos y el RUC 13. Déjalo vacío si no necesitas factura.");
+      return;
+    }
 
     setError("");
     setProcessing(true);
 
     const couponNote = finalSummary.couponApplied ? `Cupón: ${finalSummary.couponApplied.code}. ` : "";
     const shipNote = `Envío: ${finalSummary.shipping === 0 ? "Gratis" : formatPrice(finalSummary.shipping)}.`;
+    const taxNote = taxDigits ? ` Factura: ${taxDigits}.` : "";
 
     try {
       if (!isTransfer) {
@@ -114,6 +117,7 @@ export default function CardPaymentModal({
           customerPhone: phone,
           customerEmail: email,
           customerAddress: address,
+          customerTaxId: taxDigits,
           items,
           total: finalSummary.total,
           paymentMethod: "Tarjeta PayPhone (pendiente)",
@@ -121,7 +125,7 @@ export default function CardPaymentModal({
           shipping: finalSummary.shipping,
           shippingZone: finalSummary.zone,
           city: zone === "quito" ? "Quito" : "Fuera de Quito",
-          notes: `Pago con tarjeta por ${formatPrice(finalSummary.total)}. ${couponNote}${shipNote}`,
+          notes: `Pago con tarjeta por ${formatPrice(finalSummary.total)}. ${couponNote}${shipNote}${taxNote}`,
         });
 
         sessionStorage.setItem("mialys_pending_pay", newOrder.id);
@@ -154,6 +158,7 @@ export default function CardPaymentModal({
         customerPhone: phone,
         customerEmail: email,
         customerAddress: address,
+        customerTaxId: taxDigits,
         items,
         total: finalSummary.total,
         paymentMethod: "Transferencia Deuna",
@@ -161,7 +166,7 @@ export default function CardPaymentModal({
         shipping: finalSummary.shipping,
         shippingZone: finalSummary.zone,
         city: zone === "quito" ? "Quito" : "Fuera de Quito",
-        notes: `Transferencia Deuna por ${formatPrice(finalSummary.total)}. ${couponNote}${shipNote} Enlace: ${TRANSFER_URL}`,
+        notes: `Transferencia Deuna por ${formatPrice(finalSummary.total)}. ${couponNote}${shipNote}${taxNote} Enlace: ${TRANSFER_URL}`,
       });
 
       setCompletedOrder(newOrder);
@@ -289,14 +294,26 @@ export default function CardPaymentModal({
                 Tarjeta
               </button>
             </div>
-            <p className="pay-bank-lead">
-              <LockIcon size={15} />{" "}
-              {isTransfer
-                ? "Transfieres el total con Deuna. El pedido queda anotado y envías el comprobante."
-                : cardReady
-                ? "Te llevamos a PayPhone (Visa, Mastercard, Diners). El número de tarjeta no se escribe en Mialys. En Pruebas no se cobra al banco; en Producción el cobro es real."
-                : "Para cobrar con tarjeta pega Token y Store ID de Payphone Developer en Configuración del portal (ambiente Pruebas para ensayos)."}
-            </p>
+            {isTransfer ? (
+              <p className="pay-bank-lead">
+                <LockIcon size={15} /> Transfieres el total con Deuna. El pedido queda anotado y envías el comprobante.
+              </p>
+            ) : (
+              <div className="card-fields-block">
+                <p className="form-section-title">Datos de la tarjeta</p>
+                <ul className="card-fields-list">
+                  <li>Número de la tarjeta</li>
+                  <li>Fecha de vencimiento</li>
+                  <li>Clave (CVV)</li>
+                </ul>
+                <p className="pay-bank-lead">
+                  <LockIcon size={15} /> Esos tres datos se escriben en el formulario de PayPhone, no en esta página. Así el banco descuenta la tarjeta y el dinero entra a tu cuenta de PayPhone.
+                  {cardReady
+                    ? " Al pulsar Pagar se abre ese formulario."
+                    : " Hoy no se abre porque falta el Token y el Store ID de PayPhone en Configuración del portal."}
+                </p>
+              </div>
+            )}
 
             {isTransfer && (
               <div className="checkout-deuna is-form">
@@ -305,6 +322,7 @@ export default function CardPaymentModal({
               </div>
             )}
 
+            <p className="pay-login-hint">No hace falta cuenta. Nombre, WhatsApp y dirección bastan para el pedido.</p>
             <div className="form-section-title">2. Datos de envío</div>
             <div className="form-grid-2">
               <div className="form-group">
@@ -345,6 +363,18 @@ export default function CardPaymentModal({
                 <option value="quito">Quito</option>
                 <option value="fuera">Fuera de Quito (tiene recargo de envío)</option>
               </select>
+            </div>
+
+            <div className="form-group">
+              <label>Cédula o RUC (opcional, para factura)</label>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="10 dígitos cédula o 13 RUC"
+                value={taxId}
+                onChange={(e) => setTaxId(e.target.value)}
+                autoComplete="off"
+              />
             </div>
 
             <div className="form-group">

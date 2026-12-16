@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import CreamJar from "./CreamJar.jsx";
 import {
   formatPrice,
+  getShippingRules,
   products,
   SKIN_TYPES,
   whatsappLink,
@@ -10,6 +11,8 @@ import {
 } from "../data/products.js";
 import { usePhotos } from "../hooks/usePhotos.js";
 import { getProducts } from "../services/productService.js";
+import { addReview, getReviews, hydrateReviews, reviewSummary, subscribeReviews } from "../services/reviewService.js";
+import { getCustomer } from "../services/customerAuth.js";
 import { FlameIcon, CheckIcon, AlertTriangleIcon, CloseIcon } from "./Icons.jsx";
 
 const CATEGORIES = [
@@ -44,6 +47,7 @@ export default function Catalog({
   cart = [],
   onUpdateQty,
   initialProductId = null,
+  onOpenLegal,
 }) {
   const [productList, setProductList] = useState(products);
   const [categories, setCategories] = useState(category === "Todos" ? [] : [category]);
@@ -121,7 +125,9 @@ export default function Catalog({
         <div className="shop-wrap shop-hero-inner">
           <div>
             <h2>Catálogo</h2>
-            <p>Encuentra tus productos favoritos y aprovecha envío gratis en compras mayores a $35</p>
+            <p>
+              Precios en USD. Envío Quito {formatPrice(getShippingRules().standard)}; fuera de Quito +{formatPrice(getShippingRules().extraOutside)}. Gratis a todo el país desde {formatPrice(getShippingRules().freeMin)}.
+            </p>
           </div>
           <nav className="shop-crumbs" aria-label="Ruta">
             <a
@@ -445,6 +451,7 @@ export default function Catalog({
             for (let i = 0; i < qty; i += 1) onAdd({ ...detail, name: fullName(detail) });
           }}
           onClose={() => setDetailId(null)}
+          onOpenLegal={onOpenLegal}
         />
       )}
     </section>
@@ -453,11 +460,24 @@ export default function Catalog({
 
 const CATEGORY_LABELS = Object.fromEntries(CATEGORIES);
 
-function ProductDetail({ product, photo, onAdd, onClose }) {
+function ProductDetail({ product, photo, onAdd, onClose, onOpenLegal }) {
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
   const [zoom, setZoom] = useState(false);
   const closeRef = useRef(null);
+  const ship = getShippingRules();
+  const [reviews, setReviews] = useState(() => getReviews(product.id));
+  const [reviewForm, setReviewForm] = useState({
+    name: getCustomer()?.name || "",
+    rating: 5,
+    text: "",
+  });
+  const stats = reviewSummary(product.id);
+
+  useEffect(() => {
+    hydrateReviews().then(() => setReviews(getReviews(product.id)));
+    return subscribeReviews(() => setReviews(getReviews(product.id)));
+  }, [product.id]);
 
   const isOutOfStock = product.stock === 0;
   const isLowStock = product.stock > 0 && product.stock <= 3;
@@ -526,6 +546,76 @@ function ProductDetail({ product, photo, onAdd, onClose }) {
           </div>
 
           <p className="detail-desc">{product.description}</p>
+          <p className="detail-ship">
+            Precio en USD. Envío Quito {formatPrice(ship.standard)}; fuera de Quito +{formatPrice(ship.extraOutside)}.
+            Gratis a todo el país desde {formatPrice(ship.freeMin)}.{" "}
+            <a
+              href="/legal/envios"
+              onClick={(event) => {
+                if (!onOpenLegal) return;
+                event.preventDefault();
+                onOpenLegal("envios");
+              }}
+            >
+              Ver envíos
+            </a>
+          </p>
+
+          <div className="detail-reviews">
+            <h4>
+              Opiniones
+              {stats.count ? ` · ${stats.avg}/5 (${stats.count})` : " · aún no hay"}
+            </h4>
+            {reviews.slice(0, 3).map((row) => (
+              <article key={row.id} className="detail-review">
+                <strong>{row.name}</strong>
+                <span>{"★".repeat(row.rating)}{"☆".repeat(5 - row.rating)}</span>
+                {row.text ? <p>{row.text}</p> : null}
+              </article>
+            ))}
+            <form
+              className="detail-review-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                addReview(product.id, reviewForm);
+                setReviews(getReviews(product.id));
+                setReviewForm({ ...reviewForm, text: "" });
+              }}
+            >
+              <label>
+                Tu nombre
+                <input
+                  required
+                  value={reviewForm.name}
+                  onChange={(e) => setReviewForm({ ...reviewForm, name: e.target.value })}
+                />
+              </label>
+              <label>
+                Nota
+                <select
+                  value={reviewForm.rating}
+                  onChange={(e) => setReviewForm({ ...reviewForm, rating: Number(e.target.value) })}
+                >
+                  {[5, 4, 3, 2, 1].map((n) => (
+                    <option key={n} value={n}>
+                      {n} estrellas
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Comentario
+                <input
+                  value={reviewForm.text}
+                  onChange={(e) => setReviewForm({ ...reviewForm, text: e.target.value })}
+                  placeholder="¿Cómo te fue con el producto?"
+                />
+              </label>
+              <button type="submit" className="btn btn-ghost">
+                Publicar opinión
+              </button>
+            </form>
+          </div>
 
           <div className="detail-buy">
             <div className="detail-qty" role="group" aria-label="Cantidad">

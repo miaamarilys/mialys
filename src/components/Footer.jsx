@@ -11,14 +11,14 @@ const SOCIAL = {
 const LINKS = [
   ["inicio", "Inicio"],
   ["catalogo", "Catálogo"],
-  ["servicios", "Estética integral"],
-  ["novedades", "Novedades"],
+  ["promos", "Promociones"],
+  ["servicios", "Tratamientos y reservas"],
   ["nosotros", "Sobre nosotros"],
   ["contacto", "Contacto"],
   ["faq", "Preguntas frecuentes"],
 ];
 
-export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAbout, onLeaveAbout }) {
+export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAbout, onOpenLegal, onLeaveAbout }) {
   function go(event, id) {
     if (id === "nosotros") {
       event.preventDefault();
@@ -63,7 +63,7 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAb
         <div>
           <h3>Escanea y compra</h3>
           <p>
-            Este código abre la tienda en el celular. El pedido se confirma por WhatsApp; la tarjeta no se cobra en esta página.
+            Este código abre la tienda en el celular. Puedes pagar con Deuna o con tarjeta en PayPhone; el total incluye el envío.
           </p>
           <a href={STORE_URL} target="_blank" rel="noopener noreferrer">{STORE_URL.replace("https://", "")}</a>
         </div>
@@ -73,7 +73,21 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAb
           <h3>Enlaces rápidos</h3>
           <nav className="footer-links" aria-label="Pie de página">
             {LINKS.map(([id, label]) => (
-              <a key={id} href={id === "nosotros" ? "/sobre-nosotros" : id === "faq" || id === "novedades" ? "#" : `#${id}`} onClick={(event) => go(event, id)}>
+              <a
+                key={id}
+                href={
+                  id === "nosotros"
+                    ? "/sobre-nosotros"
+                    : id === "catalogo"
+                      ? "/catalogo"
+                      : id === "servicios"
+                        ? "/tratamientos"
+                        : id === "faq"
+                          ? "/faq"
+                          : `#${id}`
+                }
+                onClick={(event) => go(event, id)}
+              >
                 {label}
               </a>
             ))}
@@ -114,15 +128,13 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAb
 
         <div className="footer-col">
           <h3>Formas de pago</h3>
-          <a href="#" className="footer-pay" onClick={(event) => openInfo(event, "pagos")} aria-label="Ver métodos de pago">
+          <a href="/pagos" className="footer-pay" onClick={(event) => openInfo(event, "pagos")} aria-label="Ver métodos de pago">
             <span className="pay-logo is-visa">VISA</span>
             <span className="pay-logo is-master" aria-hidden="true">
               <i />
               <i />
             </span>
-            <span className="pay-logo is-paypal">
-              <b>P</b> PayPal
-            </span>
+            <span className="pay-logo is-deuna">Deuna</span>
           </a>
           <p className="footer-note">
             Pagos seguros
@@ -138,7 +150,14 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAb
             <br />
             todo el país
           </p>
-          <a href="#" className="footer-more" onClick={(event) => openInfo(event, "envios")}>
+          <a
+            href="/legal/envios"
+            className="footer-more"
+            onClick={(event) => {
+              event.preventDefault();
+              onOpenLegal?.("envios");
+            }}
+          >
             Ver más <span aria-hidden="true">→</span>
           </a>
         </div>
@@ -147,6 +166,12 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAb
       <div className="footer-bottom">
         <div className="wrap footer-bottom-bar">
           <p>© {new Date().getFullYear()} Mialys Skin. Todos los derechos reservados.</p>
+          <nav className="footer-legal" aria-label="Información legal">
+            <a href="/legal/vendedor" onClick={(event) => { event.preventDefault(); onOpenLegal?.("vendedor"); }}>Quién vende</a>
+            <a href="/legal/envios" onClick={(event) => { event.preventDefault(); onOpenLegal?.("envios"); }}>Envíos</a>
+            <a href="/legal/devoluciones" onClick={(event) => { event.preventDefault(); onOpenLegal?.("devoluciones"); }}>Cambios</a>
+            <a href="/legal/privacidad" onClick={(event) => { event.preventDefault(); onOpenLegal?.("privacidad"); }}>Privacidad</a>
+          </nav>
           <div className="footer-social">
             <a href={SOCIAL.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram">
               <InstagramIcon />

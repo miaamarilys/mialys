@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /login
+Disallow: /registro
+
+Sitemap: https://mialys.vercel.app/sitemap.xml

@@ -37,10 +37,10 @@ export default function Contact() {
       <div className="wrap contact-grid">
         <div className="contact-main-col">
           <p className="eyebrow">Contacto</p>
-          <h2 className="contact-heading">Tu pedido, listo en un mensaje.</h2>
+          <h2 className="contact-heading">Pedido, promo o reserva, en un mensaje.</h2>
           <p className="contact-intro">
-            Elige crema, desodorante o un set y te confirmamos precio y envío al instante.
-            Respuesta directa, sin vueltas.
+            La página sirve para comprar, ver promociones y reservar tratamientos.
+            Si ya enviaste una reserva, también puedes escribirnos aquí.
           </p>
 
           {sent ? (

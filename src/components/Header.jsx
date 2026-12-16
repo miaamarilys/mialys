@@ -25,7 +25,7 @@ export default function Header({
   const [active, setActive] = useState("inicio");
 
   useEffect(() => {
-    const sections = ["inicio", "catalogo", "contacto"]
+    const sections = ["inicio", "catalogo", "servicios", "contacto"]
       .map((id) => document.getElementById(id))
       .filter(Boolean);
     const observer = new IntersectionObserver(
@@ -113,6 +113,19 @@ export default function Header({
           </button>
 
           <a
+            href="/tratamientos"
+            className={current === "servicios" ? "is-active" : undefined}
+            aria-current={current === "servicios" ? "true" : undefined}
+            onClick={() => {
+              setContactOpen(false);
+              setMenuOpen(false);
+              onNavigate?.();
+            }}
+          >
+            Tratamientos
+          </a>
+
+          <a
             href="/sobre-nosotros"
             className={current === "nosotros" ? "nav-drop is-active" : "nav-drop"}
             aria-current={current === "nosotros" ? "page" : undefined}
@@ -144,7 +157,15 @@ export default function Header({
                 <a
                   key={id}
                   role="menuitem"
-                  href={id === "escribenos" ? `${linkBase}#contacto` : "#"}
+                  href={
+                    id === "escribenos"
+                      ? `${linkBase}#contacto`
+                      : id === "envios"
+                        ? "/legal/envios"
+                        : id === "faq" || id === "pagos"
+                          ? `/${id}`
+                          : "#"
+                  }
                   onClick={(event) => {
                     if (id !== "escribenos") event.preventDefault();
                     chooseContact(id);

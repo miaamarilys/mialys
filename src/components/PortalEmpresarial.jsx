@@ -25,6 +25,8 @@ import WhatsAppInbox from "./WhatsAppInbox.jsx";
 import ChatScriptsPage from "./ChatScriptsPage.jsx";
 import { BRAND_FILTERS } from "../data/products.js";
 import { generateCouponCode, loadCoupons, saveCoupons } from "../services/couponService.js";
+import PortalBookings from "./PortalBookings.jsx";
+import PortalPromos from "./PortalPromos.jsx";
 import { getPaymentStatus, savePayphoneCredentials } from "../services/paymentService.js";
 import {
   DashboardIcon,
@@ -58,6 +60,7 @@ import {
   ChevronDownIcon,
   MenuIcon,
   FilterIcon,
+  CalendarIcon,
 } from "./Icons.jsx";
 import {
   deleteAccount,
@@ -148,7 +151,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
   // Autenticación
   const [isAuthenticated, setIsAuthenticated] = useState(() => readPortalAuthed());
 
-  const PORTAL_TABS = ["dashboard", "orders", "contacts", "users", "chat", "scripts", "catalog", "coupons", "settings"];
+  const PORTAL_TABS = ["dashboard", "orders", "bookings", "contacts", "users", "chat", "scripts", "catalog", "coupons", "settings"];
   const PORTAL_TAB_KEY = "mialys_portal_tab";
 
   function readPortalTab() {
@@ -235,7 +238,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
   // Formulario de Producto (Crear / Editar)
   const [productForm, setProductForm] = useState({
     name: "",
-    brand: "Natura",
+    brand: "",
     category: "Cremas",
     price: 18,
     stock: 12,
@@ -551,7 +554,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
     setEditingProduct(null);
     setProductForm({
       name: "",
-      brand: "Natura",
+      brand: "",
       category: "Cremas",
       price: 18,
       stock: 12,
@@ -569,7 +572,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
     setEditingProduct(prod);
     setProductForm({
       name: prod.name || "",
-      brand: prod.brand || "Natura",
+      brand: prod.brand || "",
       category: prod.category || "Cremas",
       price: prod.price || 0,
       stock: prod.stock ?? 10,
@@ -1431,6 +1434,16 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
 
           <button
             type="button"
+            className={activeTab === "bookings" ? "nav-item is-active" : "nav-item"}
+            title="Reservas"
+            onClick={() => goTab("bookings")}
+          >
+            <span className="nav-icon"><CalendarIcon size={18} /></span>
+            <span className="nav-label">Reservas</span>
+          </button>
+
+          <button
+            type="button"
             className={activeTab === "contacts" ? "nav-item is-active" : "nav-item"}
             title="Contactos"
             onClick={() => goTab("contacts")}
@@ -1524,7 +1537,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
             aria-label="Abrir menú"
             onClick={() => setMobileNavOpen(true)}
           >
-            <MenuIcon size={20} />
+              <MenuIcon size={20} />
           </button>
           <div className="topbar-breadcrumb">
             <span className="crumb-root">Mialys</span>
@@ -1532,6 +1545,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
             <span className="crumb-current">
               {activeTab === "dashboard" && "Panel General y Métricas"}
               {activeTab === "orders" && "Gestión de Pedidos y Envíos"}
+              {activeTab === "bookings" && "Reservas de tratamientos"}
               {activeTab === "contacts" && "Directorio de Contactos"}
               {activeTab === "users" && "Cuentas, clientes y roles"}
               {activeTab === "chat" && "Chat"}
@@ -2215,6 +2229,8 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
           </div>
         )}
 
+        {activeTab === "bookings" && <PortalBookings />}
+
         {/* PESTAÑA: DIRECTORIO DE CONTACTOS (SOLO CONTACTOS) */}
         {activeTab === "contacts" && (
           <div className="portal-view">
@@ -2650,7 +2666,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
                             <td>
                               <strong className="prod-name-clean">{p.name}</strong>
                               <div className="prod-sub-clean">
-                                <span>{p.brand || "Natura"}</span>
+                                <span>{p.brand || "Sin marca"}</span>
                                 {p.variant && <span> • {p.variant}</span>}
                                 {p.badge && <span className="prod-badge-sub"> [{p.badge}]</span>}
                               </div>
@@ -2760,7 +2776,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
             <div className="view-header">
               <div>
                 <h2>Cupones de Descuento y Promociones</h2>
-                <p>Crea códigos promocionales para incentivar compras en el carrito de la tienda.</p>
+                <p>Cupones del carrito y promociones que se ven en la portada (productos y tratamientos).</p>
               </div>
               <div className="view-header-btns">
                 <button
@@ -2892,6 +2908,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
                 </div>
               ))}
             </div>
+            <PortalPromos />
           </div>
         )}
 
@@ -2928,6 +2945,23 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
                     type="text"
                     value={storeSettings.storeName}
                     onChange={(e) => setStoreSettings({ ...storeSettings, storeName: e.target.value })}
+                  />
+                </label>
+                <label>
+                  RUC (opcional)
+                  <input
+                    type="text"
+                    value={storeSettings.ruc || ""}
+                    onChange={(e) => setStoreSettings({ ...storeSettings, ruc: e.target.value })}
+                    placeholder="Para factura electrónica"
+                  />
+                </label>
+                <label>
+                  Correo legal (opcional)
+                  <input
+                    type="email"
+                    value={storeSettings.legalEmail || ""}
+                    onChange={(e) => setStoreSettings({ ...storeSettings, legalEmail: e.target.value })}
                   />
                 </label>
                 <label className="settings-span-2">

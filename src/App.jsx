@@ -11,11 +11,16 @@ import Featured from "./components/Featured.jsx";
 import Footer from "./components/Footer.jsx";
 import Header from "./components/Header.jsx";
 import Hero from "./components/Hero.jsx";
+import HomePath from "./components/HomePath.jsx";
+import PromoStrip from "./components/PromoStrip.jsx";
 import InfoModal from "./components/InfoModal.jsx";
 import Services from "./components/Services.jsx";
 import SocialFloat from "./components/SocialFloat.jsx";
 import CustomerAuthPage from "./components/CustomerAuthPage.jsx";
 import CustomerAuthModal from "./components/CustomerAuthModal.jsx";
+import SeoHead from "./components/SeoHead.jsx";
+import LegalPage from "./components/LegalPage.jsx";
+import { CATALOG_CATEGORIES, catalogPath, cleanPath, parseStorePath, productPath } from "./seo/storeRoutes.js";
 import {
   choseStaffStore,
   getCustomer,
@@ -31,11 +36,18 @@ import { updateOrder } from "./services/orderService.js";
 import { confirmCardPayment } from "./services/paymentService.js";
 import { loadCart, saveCart } from "./services/cartService.js";
 
-const CATALOG_CATEGORIES = ["Cremas", "Perfumes", "Desodorantes", "Maquillaje", "Capilar", "Skincare", "Sets"];
-
 function categoryFromUrl() {
   const value = new URLSearchParams(window.location.search).get("categoria");
   return CATALOG_CATEGORIES.includes(value) ? value : "Todos";
+}
+
+function readCatalogFromLocation() {
+  const route = parseStorePath();
+  const queryCat = categoryFromUrl();
+  if (route.type === "product") return { category: "Todos", productId: route.productId };
+  if (route.type === "catalog") return { category: route.category || "Todos", productId: null };
+  if (queryCat !== "Todos") return { category: queryCat, productId: null };
+  return { category: null, productId: null };
 }
 
 function isAboutPath(pathname = window.location.pathname) {
@@ -79,11 +91,18 @@ export default function App() {
   const [businessOpen, setBusinessOpen] = useState(() => wantsPortalUrl() && isPortalSession());
   const [notice, setNotice] = useState("");
   const [category] = useState(categoryFromUrl);
-  const [standalone] = useState(() => categoryFromUrl() !== "Todos");
-  const [modalCategory, setModalCategory] = useState(null);
-  const [searchProductId, setSearchProductId] = useState(null);
-  const [infoType, setInfoType] = useState(null);
+  const [standalone] = useState(() => categoryFromUrl() !== "Todos" && parseStorePath().type === "home");
+  const [modalCategory, setModalCategory] = useState(() => readCatalogFromLocation().category);
+  const [searchProductId, setSearchProductId] = useState(() => readCatalogFromLocation().productId);
+  const [infoType, setInfoType] = useState(() => {
+    const route = parseStorePath();
+    return route.type === "faq" || route.type === "pagos" ? route.type : null;
+  });
   const [aboutPage, setAboutPage] = useState(() => isAboutPath());
+  const [legalSlug, setLegalSlug] = useState(() => {
+    const route = parseStorePath();
+    return route.type === "legal" ? route.legalSlug : "";
+  });
   const [authMode, setAuthMode] = useState(() => {
     if (wantsPortalUrl() && !isPortalSession()) return "login";
     if (wantsPortalUrl() && isPortalSession()) return "";
@@ -91,6 +110,7 @@ export default function App() {
   });
   const [customer, setCustomer] = useState(() => getCustomer());
   const [openStoreChat, setOpenStoreChat] = useState(false);
+  const [chatTick, setChatTick] = useState(0);
   const [accountOpen, setAccountOpen] = useState(false);
   const pendingCheckoutRef = useRef(null);
   const [checkoutLogin, setCheckoutLogin] = useState(false);
@@ -112,6 +132,11 @@ export default function App() {
   useEffect(() => {
     saveCart(cart);
   }, [cart]);
+  useEffect(() => {
+    if (parseStorePath().type === "treatments") {
+      window.requestAnimationFrame(() => document.getElementById("servicios")?.scrollIntoView());
+    }
+  }, []);
   const count = cart.reduce((sum, item) => sum + item.qty, 0);
 
   useEffect(() => {
@@ -180,16 +205,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = aboutPage
-      ? "Sobre nosotros — Mialys Skin"
-      : authMode === "register"
-      ? "Registro — Mialys Skin"
-      : authMode === "login"
-      ? "Iniciar sesión — Mialys Skin"
-      : "Mialys Skin — Cuidado de la piel";
-  }, [aboutPage, authMode]);
-
-  useEffect(() => {
     function syncFromUrl() {
       if (wantsPortalUrl()) {
         if (!isPortalSession()) {
@@ -208,6 +223,16 @@ export default function App() {
       setBusinessOpen(false);
       setAboutPage(isAboutPath());
       setAuthMode(customerAuthMode());
+      const route = parseStorePath();
+      setLegalSlug(route.type === "legal" ? route.legalSlug : "");
+      if (route.type === "faq" || route.type === "pagos") setInfoType(route.type);
+      else setInfoType((current) => (current === "faq" || current === "pagos" ? null : current));
+      const catalog = readCatalogFromLocation();
+      setModalCategory(catalog.category);
+      setSearchProductId(catalog.productId);
+      if (parseStorePath().type === "treatments") {
+        window.requestAnimationFrame(() => document.getElementById("servicios")?.scrollIntoView());
+      }
     }
     window.addEventListener("popstate", syncFromUrl);
     return () => window.removeEventListener("popstate", syncFromUrl);
@@ -276,9 +301,18 @@ export default function App() {
     );
   }
 
+  function openCatalog(cat = "Todos", productId = null) {
+    const category = cat || "Todos";
+    setAboutPage(false);
+    setLegalSlug("");
+    setSearchProductId(productId || null);
+    setModalCategory(category);
+    const url = productId ? productPath(productId) : catalogPath(category);
+    if (cleanPath() !== url) window.history.pushState({ page: "catalog" }, "", url);
+  }
+
   function handleSelectProduct(product) {
-    setSearchProductId(product.id);
-    setModalCategory(product.category || "Todos");
+    openCatalog(product.category || "Todos", product.id);
   }
 
   function resumePendingCheckout() {
@@ -309,10 +343,6 @@ export default function App() {
 
   function handleOpenCardPay(summary, method = "transfer") {
     const payMethod = method === "card" ? "card" : "transfer";
-    if (!getCustomer()) {
-      requestCheckoutLogin({ type: "checkout", method: payMethod, summary: summary || null });
-      return;
-    }
     setCartSummary(summary || null);
     setCheckoutMethod(payMethod);
     setCardPayOpen(true);
@@ -320,10 +350,46 @@ export default function App() {
 
   const closeCart = useCallback(() => setCartOpen(false), []);
   const closeModal = useCallback(() => {
+    if (searchProductId) {
+      setSearchProductId(null);
+      const url = catalogPath(modalCategory || "Todos");
+      window.history.pushState({ page: "catalog" }, "", url);
+      return;
+    }
     setModalCategory(null);
-    setSearchProductId(null);
+    const route = parseStorePath();
+    if (route.type === "catalog" || route.type === "product") {
+      window.history.pushState({ page: "home" }, "", "/");
+    }
+  }, [modalCategory, searchProductId]);
+  const openInfo = useCallback((type) => {
+    if (type === "envios") {
+      const path = "/legal/envios";
+      window.history.pushState({ page: "legal" }, "", path);
+      setLegalSlug("envios");
+      setAboutPage(false);
+      setAuthMode("");
+      setInfoType(null);
+      setModalCategory(null);
+      setSearchProductId(null);
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (type === "faq" || type === "pagos") {
+      window.history.pushState({ page: type }, "", `/${type}`);
+      setLegalSlug("");
+      setAboutPage(false);
+    }
+    setInfoType(type);
   }, []);
-  const closeInfo = useCallback(() => setInfoType(null), []);
+
+  const closeInfo = useCallback(() => {
+    const route = parseStorePath();
+    if (route.type === "faq" || route.type === "pagos") {
+      window.history.pushState({ page: "home" }, "", "/");
+    }
+    setInfoType(null);
+  }, []);
 
   const handleOpenBusiness = useCallback(() => {
     if (!isStaffUser(getCustomer())) {
@@ -360,6 +426,19 @@ export default function App() {
   const openAboutPage = useCallback(() => {
     if (!isAboutPath()) window.history.pushState({ page: "nosotros" }, "", "/sobre-nosotros");
     setAboutPage(true);
+    setLegalSlug("");
+    setInfoType(null);
+    setModalCategory(null);
+    setSearchProductId(null);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const openLegalPage = useCallback((slug = "vendedor") => {
+    const path = `/legal/${slug}`;
+    window.history.pushState({ page: "legal" }, "", path);
+    setLegalSlug(slug);
+    setAboutPage(false);
+    setAuthMode("");
     setInfoType(null);
     setModalCategory(null);
     setSearchProductId(null);
@@ -393,6 +472,7 @@ export default function App() {
     const next = hash ? `/${hash.startsWith("#") ? hash : `#${hash}`}` : "/";
     window.history.pushState({ page: "home" }, "", next);
     setAboutPage(false);
+    setLegalSlug("");
     window.scrollTo(0, 0);
     if (hash) {
       window.requestAnimationFrame(() => {
@@ -410,15 +490,20 @@ export default function App() {
 
   return (
     <>
+      <SeoHead
+        aboutPage={aboutPage}
+        authMode={authMode}
+        modalCategory={modalCategory}
+        productId={searchProductId}
+        legalSlug={legalSlug}
+        infoType={infoType}
+      />
       {!authMode && (
         <Header
           count={count}
-          onOpenModal={(cat) => {
-            setSearchProductId(null);
-            setModalCategory(cat);
-          }}
+          onOpenModal={(cat) => openCatalog(cat)}
           onSelectProduct={handleSelectProduct}
-          onOpenInfo={setInfoType}
+          onOpenInfo={openInfo}
           onOpenAbout={openAboutPage}
           onGoHome={() => closeAboutPage()}
           onOpenCustomerAuth={() => {
@@ -433,7 +518,10 @@ export default function App() {
             }
           }}
           customer={customer}
-          onNavigate={closeModal}
+          onNavigate={() => {
+            closeModal();
+            if (legalSlug) closeAboutPage();
+          }}
           catalogOpen={Boolean(modalCategory)}
           aboutOpen={aboutPage}
           businessOpen={businessOpen}
@@ -450,6 +538,10 @@ export default function App() {
           onBack={() => closeCustomerAuthPage()}
           onSwitch={() => openCustomerAuth(authMode === "register" ? "login" : "register")}
         />
+      ) : legalSlug ? (
+        <main className="about-page">
+          <LegalPage slug={legalSlug} onOpenLegal={openLegalPage} />
+        </main>
       ) : aboutPage ? (
         <main className="about-page">
           <About variant="page" />
@@ -462,14 +554,17 @@ export default function App() {
             cart={cart}
             onUpdateQty={updateQty}
             initialProductId={searchProductId}
+            onOpenLegal={openLegalPage}
           />
         </main>
       ) : (
         <main>
           <Hero />
+          <HomePath />
+          <PromoStrip onOpenCatalog={openCatalog} />
           <Featured
             onAdd={addToCart}
-            onOpenCatalog={setModalCategory}
+            onOpenCatalog={openCatalog}
             onSelectProduct={handleSelectProduct}
           />
           <Benefits />
@@ -478,16 +573,17 @@ export default function App() {
               <About onOpenPage={openAboutPage} />
             </div>
           </section>
-          <Services onOpenCatalog={setModalCategory} />
+          <Services onOpenCatalog={openCatalog} />
           <Contact />
         </main>
       )}
       {!authMode && (
       <Footer
-        onOpenInfo={setInfoType}
-        onOpenCatalog={setModalCategory}
+        onOpenInfo={openInfo}
+        onOpenCatalog={openCatalog}
         onOpenAbout={openAboutPage}
-        onLeaveAbout={aboutPage ? (id) => closeAboutPage(id === "inicio" ? "#inicio" : `#${id}`) : undefined}
+        onOpenLegal={openLegalPage}
+        onLeaveAbout={aboutPage || legalSlug ? (id) => closeAboutPage(id === "inicio" ? "#inicio" : `#${id}`) : undefined}
       />
       )}
       <CustomerAuthModal
@@ -502,7 +598,8 @@ export default function App() {
             category={modalCategory}
             onClose={closeModal}
             onAdd={addToCart}
-            onOpenInfo={setInfoType}
+            onOpenInfo={openInfo}
+            onOpenLegal={openLegalPage}
             cart={cart}
             onUpdateQty={updateQty}
             initialProductId={searchProductId}
@@ -527,11 +624,9 @@ export default function App() {
             onClose={closeCart}
             onQty={updateQty}
             onOpenCheckout={handleOpenCardPay}
+            onOpenChat={() => setChatTick((value) => value + 1)}
             onNeedAuth={(pending) => requestCheckoutLogin(pending)}
-            onOpenCatalog={(cat) => {
-              setSearchProductId(null);
-              setModalCategory(cat);
-            }}
+            onOpenCatalog={(cat) => openCatalog(cat)}
           />
           <CardPaymentModal
             open={cardPayOpen}
@@ -553,6 +648,7 @@ export default function App() {
         <SocialFloat
           customer={customer}
           forceChatOpen={openStoreChat}
+          chatTick={chatTick}
           onNeedAuth={() => openCustomerAuth("register")}
         />
       )}

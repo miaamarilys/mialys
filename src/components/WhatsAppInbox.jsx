@@ -60,6 +60,7 @@ export default function WhatsAppInbox() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [scripts, setScripts] = useState(() => activeChatScripts());
+  const [pickedScript, setPickedScript] = useState("");
   const [profiles, setProfiles] = useState([]);
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth <= 1100);
   const scroller = useRef(null);
@@ -251,9 +252,17 @@ export default function WhatsAppInbox() {
                       key={script.id}
                       type="button"
                       title={script.body}
-                      onClick={() => setDraft(script.body)}
+                      onClick={() => {
+                        setPickedScript(script.id);
+                        setDraft(script.body);
+                      }}
                     >
                       {script.title}
+                    </button>
+                  ))}
+                  {(scripts.find((script) => script.id === pickedScript)?.replies || []).map((reply) => (
+                    <button key={reply.id} type="button" title={reply.text} onClick={() => setDraft(reply.text)}>
+                      {reply.label}
                     </button>
                   ))}
                 </div>

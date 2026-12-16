@@ -7,6 +7,7 @@ export default function CategoryModal({
   onClose,
   onAdd,
   onOpenInfo,
+  onOpenLegal,
   cart = [],
   onUpdateQty,
   initialProductId = null,
@@ -64,9 +65,11 @@ export default function CategoryModal({
         cart={cart}
         onUpdateQty={onUpdateQty}
         initialProductId={initialProductId}
+        onOpenLegal={onOpenLegal}
       />
       <Footer
         onOpenInfo={onOpenInfo}
+        onOpenLegal={onOpenLegal}
         onNavigate={(id) => {
           if (id === "catalogo" || id === "novedades") {
             panelRef.current?.scrollTo({ top: 0, behavior: "smooth" });

@@ -293,6 +293,37 @@ async function handleWhatsApp(req, res, url) {
     return true;
   }
 
+  if (pathName === "/api/whatsapp/flow" && method === "POST") {
+    const body = await readBody(req);
+    const base = String(process.env.ELIZMEY_BOT_API_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
+    const key = String(process.env.ELIZMEY_BOT_API_KEY || "").trim();
+    if (!key) {
+      json(res, 503, { ok: false, configured: false, error: "Falta la clave de la API de nodos en el servidor de Mialys." });
+      return true;
+    }
+    try {
+      const response = await fetch(`${base}/api/v1/bots/execute`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          channel: "whatsapp",
+          dryRun: true,
+          text: body.text || "hola",
+          session: body.session || null,
+          flow: body.flow,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      json(res, response.ok ? 200 : response.status, { ok: response.ok, configured: true, ...data });
+    } catch (error) {
+      json(res, 502, { ok: false, configured: true, error: error.message || "No se pudo llamar a la API de nodos." });
+    }
+    return true;
+  }
+
   if (pathName === "/api/whatsapp/webhook" && method === "POST") {
     const body = await readBody(req);
     const incoming = parseIncoming(body);

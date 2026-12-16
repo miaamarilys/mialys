@@ -130,6 +130,7 @@ export async function createOrder({
   customerPhone,
   customerEmail = "",
   customerAddress = "",
+  customerTaxId = "",
   items,
   total,
   paymentMethod = "Tarjeta de Crédito / Débito",
@@ -148,6 +149,7 @@ export async function createOrder({
     customer_phone: customerPhone || "No especificado",
     customer_email: customerEmail,
     customer_address: customerAddress || "Retiro en local / Por coordinar",
+    customer_tax_id: String(customerTaxId || "").replace(/\D/g, ""),
     items: items.map((it) => ({
       id: it.id,
       name: it.name,

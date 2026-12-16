@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { formatPrice, WHATSAPP_DISPLAY, whatsappLink, buildOrderMessage } from "../services/cartService.js";
 import { calculateCartSummary } from "../data/products.js";
 import { getCouponByCode } from "../services/couponService.js";
+import { getPaymentStatus } from "../services/paymentService.js";
 import {
   TrashIcon,
   SparklesIcon,
@@ -9,20 +10,23 @@ import {
   TicketIcon,
   CloseIcon,
   CreditCardIcon,
+  SendIcon,
   WhatsAppIcon,
 } from "./Icons.jsx";
 
-export default function CartDrawer({ open, items, customer, onClose, onQty, onOpenCheckout, onNeedAuth, onOpenCatalog }) {
+export default function CartDrawer({ open, items, customer, onClose, onQty, onOpenCheckout, onOpenChat, onNeedAuth, onOpenCatalog }) {
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState("");
   const [couponFeedback, setCouponFeedback] = useState({ type: "", text: "" });
   const [zone, setZone] = useState("quito");
+  const [cardReady, setCardReady] = useState(false);
 
   const summary = calculateCartSummary(items, appliedCoupon, zone);
   const message = buildOrderMessage(items, summary.total);
 
   useEffect(() => {
     if (!open) return undefined;
+    getPaymentStatus().then((status) => setCardReady(Boolean(status?.configured)));
     function onKeyDown(event) {
       if (event.key === "Escape") onClose();
     }
@@ -236,17 +240,11 @@ export default function CartDrawer({ open, items, customer, onClose, onQty, onOp
                 </div>
               </div>
 
-              {!customer && (
-                <p className="pay-login-hint">Para pagar o coordinar el pedido debes iniciar sesión.</p>
-              )}
+              <p className="pay-login-hint">Puedes pagar sin crear cuenta. El total ya incluye el envío.</p>
               <button
                 type="button"
                 className="btn btn-card-pay"
                 onClick={() => {
-                  if (!customer) {
-                    onNeedAuth?.({ type: "checkout", method: "transfer", summary });
-                    return;
-                  }
                   onClose();
                   onOpenCheckout?.(summary, "transfer");
                 }}
@@ -257,30 +255,30 @@ export default function CartDrawer({ open, items, customer, onClose, onQty, onOp
                 type="button"
                 className="btn btn-pay-secondary"
                 onClick={() => {
-                  if (!customer) {
-                    onNeedAuth?.({ type: "checkout", method: "card", summary });
-                    return;
-                  }
                   onClose();
                   onOpenCheckout?.(summary, "card");
                 }}
               >
                 <CreditCardIcon size={18} /> Pagar con tarjeta
               </button>
-              <a
+              <p className="pay-note">
+                {cardReady
+                  ? "El cobro entra a tu cuenta de PayPhone y de ahí a tu banco. El número de tarjeta no se escribe aquí."
+                  : "Para que la tarjeta se cobre y el dinero llegue a tu cuenta, falta el Token y el Store ID de PayPhone en Configuración."}
+              </p>
+              <button
+                type="button"
                 className="btn btn-wa-secondary"
-                href={customer ? whatsappLink(message) : "/login"}
-                target={customer ? "_blank" : undefined}
-                rel={customer ? "noopener noreferrer" : undefined}
-                onClick={(event) => {
-                  if (customer) return;
-                  event.preventDefault();
-                  onNeedAuth?.({ type: "whatsapp", url: whatsappLink(message) });
+                onClick={() => {
+                  onClose();
+                  onOpenChat?.();
                 }}
               >
-                <WhatsAppIcon size={18} /> ¿Necesitas ayuda? WhatsApp
+                <SendIcon size={18} /> Hablar con la asesora
+              </button>
+              <a className="pay-note" href={whatsappLink(message)} target="_blank" rel="noopener noreferrer">
+                <WhatsAppIcon size={14} /> O por WhatsApp {WHATSAPP_DISPLAY}
               </a>
-              <p className="pay-note">Atención directa con {WHATSAPP_DISPLAY}</p>
             </footer>
           </>
         )}

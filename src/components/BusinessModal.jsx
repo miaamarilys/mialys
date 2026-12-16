@@ -46,7 +46,7 @@ export default function BusinessModal({ open, onClose }) {
   // Formulario nuevo producto
   const [newProd, setNewProd] = useState({
     name: "",
-    brand: "Natura",
+    brand: "",
     category: "Cremas",
     price: 15,
     stock: 10,
@@ -257,7 +257,7 @@ export default function BusinessModal({ open, onClose }) {
     setShowNewProductModal(false);
     setNewProd({
       name: "",
-      brand: "Natura",
+      brand: "",
       category: "Cremas",
       price: 15,
       stock: 10,

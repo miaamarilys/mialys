@@ -21,7 +21,7 @@ const STORIES = [
   {
     eyebrow: "Lo que llega a casa",
     title: "Original, sellado y listo para el viaje.",
-    text: "Trabajamos con líneas de Natura, Tododia y Avon. El empaque sale cerrado, con el nombre y el aroma visibles, y el envío está pensado para que la crema o el desodorante lleguen enteros a cualquier ciudad del Ecuador.",
+    text: "No somos tienda de una sola marca. Traemos productos de varias líneas de belleza, sellados, junto con tratamientos para la piel, exfoliaciones y promociones de estética. El envío está pensado para que el pedido llegue entero a cualquier ciudad del Ecuador.",
     note: "Si tu piel cambia con el clima o el día, el catálogo está ordenado por textura y por uso, no por una rutina rígida.",
     image: "/productos/set-fresa-vainilla.jpg",
     alt: "Set de cuidado Tododia con aroma a fresa y vainilla",
