@@ -75,7 +75,7 @@ export default function App() {
   const [cardPayOpen, setCardPayOpen] = useState(false);
   const [checkoutMethod, setCheckoutMethod] = useState("transfer");
   const [cartSummary, setCartSummary] = useState(null);
-  const [businessOpen, setBusinessOpen] = useState(() => isPortalSession() && !choseStaffStore());
+  const [businessOpen, setBusinessOpen] = useState(() => wantsPortalUrl() && isPortalSession());
   const [notice, setNotice] = useState("");
   const [category] = useState(categoryFromUrl);
   const [standalone] = useState(() => categoryFromUrl() !== "Todos");
@@ -84,9 +84,8 @@ export default function App() {
   const [infoType, setInfoType] = useState(null);
   const [aboutPage, setAboutPage] = useState(() => isAboutPath());
   const [authMode, setAuthMode] = useState(() => {
-    if (isPortalSession() && !choseStaffStore()) return "";
-    if (isStaffUser(getCustomer()) && !choseStaffStore()) return "login";
     if (wantsPortalUrl() && !isPortalSession()) return "login";
+    if (wantsPortalUrl() && isPortalSession()) return "";
     return customerAuthMode();
   });
   const [customer, setCustomer] = useState(() => getCustomer());
@@ -96,16 +95,10 @@ export default function App() {
 
   useEffect(() => subscribeCustomer(setCustomer), []);
   useEffect(() => {
-    if (isPortalSession() && !choseStaffStore()) {
+    if (wantsPortalUrl() && isPortalSession()) {
       normalizePortalUrl();
       setBusinessOpen(true);
       setAuthMode("");
-      return;
-    }
-    if (isStaffUser(getCustomer()) && !choseStaffStore()) {
-      window.history.replaceState(null, "", "/login");
-      setBusinessOpen(false);
-      setAuthMode("login");
       return;
     }
     if (wantsPortalUrl() && !isPortalSession()) {
@@ -207,20 +200,6 @@ export default function App() {
         normalizePortalUrl();
         setAuthMode("");
         setBusinessOpen(true);
-        setAboutPage(false);
-        return;
-      }
-      if (isPortalSession() && !choseStaffStore()) {
-        normalizePortalUrl();
-        setAuthMode("");
-        setBusinessOpen(true);
-        setAboutPage(false);
-        return;
-      }
-      if (isStaffUser(getCustomer()) && !choseStaffStore() && !customerAuthMode()) {
-        window.history.replaceState(null, "", "/login");
-        setBusinessOpen(false);
-        setAuthMode("login");
         setAboutPage(false);
         return;
       }
@@ -386,17 +365,13 @@ export default function App() {
   }, []);
 
   const openCustomerAuth = useCallback((mode = "login") => {
-    if (isPortalSession()) {
-      handleOpenBusiness();
-      return;
-    }
     const path = mode === "register" ? "/registro" : "/login";
     window.history.pushState({ page: "auth" }, "", path);
     setAuthMode(mode);
     setAboutPage(false);
     setBusinessOpen(false);
     window.scrollTo(0, 0);
-  }, [handleOpenBusiness]);
+  }, []);
 
   const closeCustomerAuthPage = useCallback((options = {}) => {
     const hadCheckout = Boolean(pendingCheckoutRef.current);
