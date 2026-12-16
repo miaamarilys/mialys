@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { STORE_URL } from "../config/store.js";
+import { WHATSAPP_NUMBER } from "../data/products.js";
 import { SendIcon, WhatsAppIcon } from "./Icons.jsx";
-import { chatPhone, customerChatId, setLocalConversations, subscribeChats } from "../services/chatService.js";
+import {
+  chatPhone,
+  customerChatId,
+  customerUnreadCount,
+  setCustomerReadAt,
+  setLocalConversations,
+  subscribeChats,
+} from "../services/chatService.js";
 import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
 import { hasFirebase, listenCollection } from "../services/firebaseStore.js";
 
 const LINKS = [
-  {
-    id: "whatsapp",
-    label: "Chat",
-    href: "#",
-  },
+  { id: "whatsapp", label: "WhatsApp", href: `https://wa.me/${WHATSAPP_NUMBER}` },
   { id: "instagram", label: "Instagram", href: "https://www.instagram.com/mialysskin" },
   { id: "facebook", label: "Facebook", href: "https://www.facebook.com/mialysskin" },
   { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@mialysskin" },
@@ -24,7 +28,10 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState([]);
   const [chatError, setChatError] = useState("");
+  const [unread, setUnread] = useState(0);
   const boardRef = useRef(null);
+  const chatOpenRef = useRef(chatOpen);
+  chatOpenRef.current = chatOpen;
   const visitor = customer;
   const chatId = customerChatId(customer);
 
@@ -37,6 +44,12 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
     const list = await getWhatsAppConversations();
     const convo = list.find((c) => chatPhone(c.phone) === id);
     setMessages(convo?.messages || []);
+    if (chatOpenRef.current) {
+      setCustomerReadAt(id);
+      setUnread(0);
+    } else {
+      setUnread(customerUnreadCount(convo));
+    }
   }
 
   useEffect(() => {
@@ -65,6 +78,12 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
   useEffect(() => {
     if (boardRef.current) boardRef.current.scrollTop = boardRef.current.scrollHeight;
   }, [messages.length, chatOpen]);
+
+  useEffect(() => {
+    if (!chatOpen || !chatId) return;
+    setCustomerReadAt(chatId);
+    setUnread(0);
+  }, [chatOpen, chatId]);
 
   async function sendStoreReply(e) {
     e.preventDefault();
@@ -158,22 +177,7 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
         </div>
       )}
       <div className="social-float-bubbles" hidden={!open}>
-        {LINKS.map((link) =>
-          link.id === "whatsapp" ? (
-            <button
-              key={link.id}
-              type="button"
-              className="social-bubble is-whatsapp"
-              aria-label={link.label}
-              onClick={() => {
-                setChatOpen(true);
-                setOpen(false);
-              }}
-            >
-              <SocialGlyph id={link.id} />
-              <span>{link.label}</span>
-            </button>
-          ) : (
+        {LINKS.map((link) => (
           <a
             key={link.id}
             className={`social-bubble is-${link.id}`}
@@ -185,18 +189,35 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
             <SocialGlyph id={link.id} />
             <span>{link.label}</span>
           </a>
-          )
-        )}
+        ))}
       </div>
-      <button
-        type="button"
-        className="social-float-toggle"
-        aria-expanded={open}
-        aria-label={open ? "Cerrar redes" : "Abrir redes y WhatsApp"}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {open ? <CloseGlyph /> : <ChatGlyph />}
-      </button>
+      <div className="social-float-actions">
+        <button
+          type="button"
+          className="social-float-toggle is-chat"
+          aria-expanded={chatOpen}
+          aria-label={unread > 0 ? `Abrir chat de la tienda, ${unread} sin leer` : "Abrir chat de la tienda"}
+          onClick={() => {
+            setChatOpen((value) => !value);
+            setOpen(false);
+          }}
+        >
+          {chatOpen ? <CloseGlyph /> : <ChatGlyph />}
+          {!chatOpen && unread > 0 && <span className="store-chat-unread">{unread > 9 ? "9+" : unread}</span>}
+        </button>
+        <button
+          type="button"
+          className="social-float-toggle is-share"
+          aria-expanded={open}
+          aria-label={open ? "Cerrar redes" : "Abrir redes y WhatsApp"}
+          onClick={() => {
+            setOpen((value) => !value);
+            setChatOpen(false);
+          }}
+        >
+          {open ? <CloseGlyph /> : <ShareGlyph />}
+        </button>
+      </div>
     </div>
   );
 }
@@ -237,6 +258,17 @@ function ChatGlyph() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
       <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3h9A2.5 2.5 0 0 1 19 5.5v7A2.5 2.5 0 0 1 16.5 15H10l-3.6 3.2c-.5.4-1.4.1-1.4-.6V15A2.5 2.5 0 0 1 5 12.5v-7Z" />
+    </svg>
+  );
+}
+
+function ShareGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+      <circle cx="18" cy="5" r="2.4" />
+      <circle cx="6" cy="12" r="2.4" />
+      <circle cx="18" cy="19" r="2.4" />
+      <path d="M8.1 11.1 15.9 6.9M8.1 12.9l7.8 4.2" fill="none" stroke="currentColor" strokeWidth="1.7" />
     </svg>
   );
 }

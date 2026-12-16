@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { isStaffUser, loginCustomer, logoutCustomer, needsPhoneSetup, registerCustomer } from "../services/customerAuth.js";
+import { isStaffUser, loginCustomer, logoutCustomer, needsPhoneSetup, registerCustomer, setCustomer } from "../services/customerAuth.js";
 import { CloseIcon } from "./Icons.jsx";
 import GoogleSignIn from "./GoogleSignIn.jsx";
 import CompleteGooglePhone from "./CompleteGooglePhone.jsx";
@@ -8,6 +8,7 @@ export default function CustomerAuthModal({ open, customer, onClose, onOpenPorta
   const [mode, setMode] = useState("login");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({
     name: "",
     phone: "",
@@ -53,10 +54,62 @@ export default function CustomerAuthModal({ open, customer, onClose, onOpenPorta
         {customer ? (
           <>
             <h2>Tu cuenta</h2>
+            {customer.picture ? (
+              <img className="customer-auth-photo" src={customer.picture} alt="" referrerPolicy="no-referrer" />
+            ) : null}
             <p>Sesión iniciada como <strong>{customer.name}</strong>.</p>
-            <p className="customer-auth-meta">{customer.email || customer.phone}</p>
+            <p className="customer-auth-meta">{customer.email || "Sin correo"}</p>
+            <p className="customer-auth-meta">{customer.phone || "Sin teléfono"}</p>
             {needsPhoneSetup(customer) && (
               <CompleteGooglePhone user={customer} onDone={() => setError("")} onError={setError} />
+            )}
+            {editing ? (
+              <form
+                className="auth-page-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setCustomer({
+                    ...customer,
+                    name: form.name.trim() || customer.name,
+                    phone: form.phone.trim() || customer.phone,
+                    email: form.email.trim() || customer.email,
+                  });
+                  setEditing(false);
+                }}
+              >
+                <label>
+                  Nombre
+                  <input required value={form.name} onChange={(e) => update("name", e.target.value)} />
+                </label>
+                <label>
+                  Teléfono
+                  <input value={form.phone} onChange={(e) => update("phone", e.target.value)} />
+                </label>
+                <label>
+                  Correo
+                  <input type="email" value={form.email} onChange={(e) => update("email", e.target.value)} />
+                </label>
+                <button type="submit" className="btn-action-primary w-full">Guardar</button>
+                <button type="button" className="btn-action-outline w-full" onClick={() => setEditing(false)}>
+                  Cancelar
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="btn-action-primary"
+                onClick={() => {
+                  setForm({
+                    ...form,
+                    name: customer.name || "",
+                    phone: customer.phone || "",
+                    email: customer.email || "",
+                  });
+                  setEditing(true);
+                }}
+              >
+                Editar datos
+              </button>
             )}
             {isStaffUser(customer) && (
               <button
@@ -75,6 +128,7 @@ export default function CustomerAuthModal({ open, customer, onClose, onOpenPorta
               className="btn-action-outline"
               onClick={() => {
                 logoutCustomer();
+                setEditing(false);
                 onClose();
               }}
             >

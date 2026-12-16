@@ -5433,6 +5433,16 @@ h2,
 
 .customer-auth-meta {
   font-size: 0.82rem !important;
+  margin-bottom: 0.35rem !important;
+}
+
+.customer-auth-photo {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  margin: 0 0 0.85rem;
 }
 
 .customer-auth-card .btn-action-primary,
@@ -5671,6 +5681,33 @@ h2,
   overflow: hidden;
   border-color: #e8b6c4;
   background: #fff;
+}
+
+.admin-icon-btn:has(.header-user-empty) {
+  background: transparent;
+  border: 1.5px dashed #d9c4c8;
+  color: transparent;
+  box-shadow: none;
+}
+
+.admin-icon-btn:has(.header-user-empty):hover {
+  background: #fdf5f7;
+  border-color: #c56d7e;
+  transform: none;
+  box-shadow: none;
+}
+
+.header-user-empty {
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  display: block;
+}
+
+.header-user-initials {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 /* ==============================================================================
@@ -10796,6 +10833,13 @@ div.drawer-backdrop.portal-confirm-backdrop {
   color: #fff;
 }
 
+.social-float-actions {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .social-float-toggle {
   display: grid;
   place-items: center;
@@ -10807,6 +10851,29 @@ div.drawer-backdrop.portal-confirm-backdrop {
   color: #fff;
   box-shadow: 0 10px 24px rgba(156, 61, 87, 0.35);
   cursor: pointer;
+  position: relative;
+}
+
+.social-float-toggle.is-share {
+  background: #2c2024;
+  box-shadow: 0 10px 24px rgba(44, 32, 36, 0.32);
+}
+
+.store-chat-unread {
+  position: absolute;
+  top: -0.15rem;
+  right: -0.1rem;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: #25d366;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 2px #fff;
 }
 
 .social-float-toggle svg {

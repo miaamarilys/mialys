@@ -53,10 +53,14 @@ export function isPortalSession() {
   return localStorage.getItem("mialys_auth") === "true" && isStaffUser(getCustomer());
 }
 
+export function isCustomerLoggedIn(user = getCustomer()) {
+  return Boolean(user?.id && user?.name && (user.phone || user.email));
+}
+
 export function getCustomer() {
   try {
     const parsed = JSON.parse(localStorage.getItem(CUSTOMER_KEY) || "null");
-    if (parsed?.name && (parsed.phone || parsed.email)) return parsed;
+    if (parsed?.id && parsed?.name && (parsed.phone || parsed.email)) return parsed;
   } catch {}
   return null;
 }

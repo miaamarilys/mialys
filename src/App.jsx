@@ -15,6 +15,7 @@ import InfoModal from "./components/InfoModal.jsx";
 import Services from "./components/Services.jsx";
 import SocialFloat from "./components/SocialFloat.jsx";
 import CustomerAuthPage from "./components/CustomerAuthPage.jsx";
+import CustomerAuthModal from "./components/CustomerAuthModal.jsx";
 import {
   choseStaffStore,
   getCustomer,
@@ -90,6 +91,7 @@ export default function App() {
   });
   const [customer, setCustomer] = useState(() => getCustomer());
   const [openStoreChat, setOpenStoreChat] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const pendingCheckoutRef = useRef(null);
   const [checkoutLogin, setCheckoutLogin] = useState(false);
 
@@ -419,7 +421,17 @@ export default function App() {
           onOpenInfo={setInfoType}
           onOpenAbout={openAboutPage}
           onGoHome={() => closeAboutPage()}
-          onOpenCustomerAuth={() => openCustomerAuth("login")}
+          onOpenCustomerAuth={() => {
+            if (isStaffUser(customer)) {
+              handleOpenBusiness();
+              return;
+            }
+            if (customer) {
+              setAccountOpen(true);
+            } else {
+              openCustomerAuth("login");
+            }
+          }}
           customer={customer}
           onNavigate={closeModal}
           catalogOpen={Boolean(modalCategory)}
@@ -478,6 +490,12 @@ export default function App() {
         onLeaveAbout={aboutPage ? (id) => closeAboutPage(id === "inicio" ? "#inicio" : `#${id}`) : undefined}
       />
       )}
+      <CustomerAuthModal
+        open={accountOpen}
+        customer={customer}
+        onClose={() => setAccountOpen(false)}
+        onOpenPortal={handleOpenBusiness}
+      />
       {!authMode && (
         <>
           <CategoryModal

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { BagIcon, BrandMark, CloseIcon, MenuIcon } from "./Icons.jsx";
 import SearchBar from "./SearchBar.jsx";
+import { isStaffUser } from "../services/customerAuth.js";
 
 
 export default function Header({
@@ -171,17 +172,33 @@ export default function Header({
         <button
           type="button"
           className="admin-icon-btn"
-          title={customer ? customer.name : "Iniciar sesión"}
-          aria-label={customer ? `Cuenta de ${customer.name}` : "Iniciar sesión o registrarse"}
+          title={isStaffUser(customer) ? "Portal empresarial" : customer ? customer.name : "Iniciar sesión"}
+          aria-label={
+            isStaffUser(customer)
+              ? "Abrir portal de administración"
+              : customer
+                ? `Cuenta de ${customer.name}`
+                : "Iniciar sesión o registrarse"
+          }
           onClick={() => {
             setMenuOpen(false);
             onOpenCustomerAuth?.();
           }}
         >
-          {customer?.picture ? (
+          {customer?.id && customer.picture ? (
             <img className="header-user-photo" src={customer.picture} alt="" referrerPolicy="no-referrer" />
+          ) : customer?.id ? (
+            <span className="header-user-initials">
+              {String(customer.name || "U")
+                .split(" ")
+                .filter(Boolean)
+                .map((part) => part[0])
+                .slice(0, 2)
+                .join("")
+                .toUpperCase()}
+            </span>
           ) : (
-            <UserLineIcon />
+            <span className="header-user-empty" />
           )}
         </button>
 

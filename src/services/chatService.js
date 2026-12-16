@@ -1,5 +1,6 @@
 const CHAT_KEY = "mialys_portal_chats";
 const READ_KEY = "mialys_chat_read_at";
+const CUSTOMER_READ_KEY = "mialys_chat_customer_read_at";
 const VISITOR_KEY = "mialys_chat_visitor";
 const CHAT_EVENT = "mialys-chat";
 const CHANNEL_NAME = "mialys-chat-bus";
@@ -260,6 +261,40 @@ export function unreadCount(convo) {
 export function totalUnread(list) {
   const rows = Array.isArray(list) ? list : getLocalConversations();
   return rows.reduce((sum, convo) => sum + unreadCount(convo), 0);
+}
+
+function customerReceipts() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CUSTOMER_READ_KEY) || "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function getCustomerReadAt(phone) {
+  return String(customerReceipts()[chatPhone(phone)] || "");
+}
+
+export function setCustomerReadAt(phone, at = new Date().toISOString()) {
+  const id = chatPhone(phone);
+  if (!id) return "";
+  const stamp = String(at || new Date().toISOString());
+  const all = customerReceipts();
+  if (timeMs(stamp) < timeMs(all[id])) return all[id];
+  all[id] = stamp;
+  try {
+    localStorage.setItem(CUSTOMER_READ_KEY, JSON.stringify(all));
+  } catch {}
+  return stamp;
+}
+
+export function customerUnreadCount(convo) {
+  if (!convo) return 0;
+  const readAt = getCustomerReadAt(convo.phone);
+  const replies = (convo.messages || []).filter((msg) => msg.direction === "out");
+  if (!readAt) return replies.length;
+  return replies.filter((msg) => timeMs(msg.at) > timeMs(readAt)).length;
 }
 
 export function lastPreview(convo) {
