@@ -5,6 +5,7 @@ import {
   mergeConversations,
   setLocalConversations,
 } from "./chatService.js";
+import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
 
 export async function getWhatsAppStatus() {
   return { configured: true, local: true };
@@ -21,6 +22,12 @@ export async function sendWhatsAppMessage({ to, text, name, source, direction = 
   });
   if (!local) return { ok: false, error: "Falta el teléfono o el mensaje" };
 
+  if (hasFirebase() && local.phone) {
+    try {
+      await saveDoc("chats", local.phone, local);
+    } catch {}
+  }
+
   try {
     const res = await fetch(direction === "in" ? "/api/whatsapp/inbound" : "/api/whatsapp/send", {
       method: "POST",
@@ -28,15 +35,10 @@ export async function sendWhatsAppMessage({ to, text, name, source, direction = 
       body: JSON.stringify({ to, text, name, source, avatar }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || data.ok === false) {
-      return { ok: false, error: data.error || "No se pudo enviar el mensaje al portal" };
-    }
     if (data.conversation) {
       setLocalConversations(mergeConversations(getLocalConversations(), [data.conversation]));
     }
-  } catch {
-    return { ok: false, error: "No se pudo conectar el chat. Intenta de nuevo." };
-  }
+  } catch {}
 
   return { ok: true, conversation: getLocalConversations().find((c) => c.phone === local.phone) || local };
 }
@@ -62,15 +64,21 @@ export async function markChatRead(phone) {
 
 export async function getWhatsAppConversations() {
   const local = getLocalConversations();
+  let remote = [];
+  if (hasFirebase()) {
+    try {
+      const rows = await listCollection("chats");
+      if (Array.isArray(rows)) remote = rows;
+    } catch {}
+  }
   try {
     const res = await fetch("/api/whatsapp/conversations");
-    if (!res.ok) return local;
-    const data = await res.json();
-    const remote = Array.isArray(data.conversations) ? data.conversations : [];
-    const merged = mergeConversations(local, remote);
-    setLocalConversations(merged);
-    return merged;
-  } catch {
-    return local;
-  }
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.conversations)) remote = [...remote, ...data.conversations];
+    }
+  } catch {}
+  const merged = mergeConversations(local, remote);
+  setLocalConversations(merged);
+  return merged;
 }
