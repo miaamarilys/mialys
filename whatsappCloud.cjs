@@ -68,9 +68,6 @@ function readConversations() {
 function writeConversations(list) {
   ensureStoreDir();
   fs.writeFileSync(STORE_PATH, JSON.stringify(list, null, 2), "utf8");
-  Promise.all((list || []).map((convo) => (convo?.phone ? firestoreSaveDoc("chats", String(convo.phone), convo) : null))).catch(
-    () => {}
-  );
 }
 
 async function mergeRemoteConversations() {

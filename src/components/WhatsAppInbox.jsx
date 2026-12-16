@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getWhatsAppConversations, markChatRead, sendWhatsAppMessage } from "../services/whatsappService.js";
-import { chatPhone, formatChatPhone, lastPreview, setChatReadAt, subscribeChats, unreadCount } from "../services/chatService.js";
+import { chatPhone, formatChatPhone, lastPreview, setChatReadAt, setLocalConversations, subscribeChats, unreadCount } from "../services/chatService.js";
+import { hasFirebase, listenCollection } from "../services/firebaseStore.js";
 import { activeChatScripts, subscribeChatScripts } from "../services/chatScriptService.js";
 import { getPortalOperator, listAccounts } from "../services/customerAuth.js";
 import { SendIcon } from "./Icons.jsx";
@@ -96,10 +97,16 @@ export default function WhatsAppInbox() {
     const timer = window.setInterval(loadAll, 2000);
     const stop = subscribeChats(loadAll);
     const stopScripts = subscribeChatScripts(() => setScripts(activeChatScripts()));
+    const stopLive = hasFirebase()
+      ? listenCollection("chats", (rows) => {
+          setLocalConversations(Array.isArray(rows) ? rows : [], true);
+        })
+      : () => {};
     return () => {
       window.clearInterval(timer);
       stop();
       stopScripts();
+      stopLive();
     };
   }, []);
 

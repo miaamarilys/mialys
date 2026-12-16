@@ -13,6 +13,7 @@ export async function getWhatsAppStatus() {
 }
 
 export async function sendWhatsAppMessage({ to, text, name, source, direction = "out", avatar = "" }) {
+  await getWhatsAppConversations().catch(() => []);
   const local = appendChatMessage({
     phone: to,
     name,

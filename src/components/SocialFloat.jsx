@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { STORE_URL } from "../config/store.js";
 import { SendIcon, WhatsAppIcon } from "./Icons.jsx";
-import { chatPhone, customerChatId, subscribeChats } from "../services/chatService.js";
+import { chatPhone, customerChatId, setLocalConversations, subscribeChats } from "../services/chatService.js";
 import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
+import { hasFirebase, listenCollection } from "../services/firebaseStore.js";
 
 const LINKS = [
   {
@@ -49,9 +50,15 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
     loadThread(customer);
     const timer = window.setInterval(() => loadThread(customer), 2500);
     const stop = subscribeChats(() => loadThread(customer));
+    const stopLive = hasFirebase()
+      ? listenCollection("chats", (rows) => {
+          setLocalConversations(Array.isArray(rows) ? rows : [], true);
+        })
+      : () => {};
     return () => {
       window.clearInterval(timer);
       stop();
+      stopLive();
     };
   }, [customer]);
 
