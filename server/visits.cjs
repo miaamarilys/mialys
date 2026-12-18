@@ -6,7 +6,7 @@ const { resolveSessionUser, isStaffRole } = require("./customerAuth.cjs");
 const TZ = "America/Guayaquil";
 const STORE_PATH = process.env.VERCEL
   ? path.join("/tmp", "mialys-visits.json")
-  : path.join(__dirname, ".data", "visits.json");
+  : path.join(__dirname, "..", ".data", "visits.json");
 
 const lastHitByIp = new Map();
 

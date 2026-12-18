@@ -30,7 +30,7 @@ export default [
     },
   },
   {
-    files: ["*.cjs", "tests/**/*.cjs"],
+    files: ["server/**/*.cjs", "scripts/**/*.cjs", "tests/**/*.cjs"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "commonjs",

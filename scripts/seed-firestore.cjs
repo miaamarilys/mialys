@@ -1,9 +1,9 @@
 const fs = require("fs");
 const path = require("path");
-const { firestoreSaveDoc, firebaseProject, firebaseKey } = require("./firestoreRest.cjs");
+const { firestoreSaveDoc, firebaseProject, firebaseKey } = require("../server/firestoreRest.cjs");
 
 function loadEnvFile() {
-  const envPath = path.join(__dirname, ".env");
+  const envPath = path.join(__dirname, "..", ".env");
   if (!fs.existsSync(envPath)) return;
   for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -21,7 +21,7 @@ function loadEnvFile() {
 
 function readData(name, fallback) {
   try {
-    const file = path.join(__dirname, ".data", name);
+    const file = path.join(__dirname, "..", ".data", name);
     if (!fs.existsSync(file)) return fallback;
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch {
@@ -37,7 +37,7 @@ function customerDocId(user) {
 }
 
 function loadProducts() {
-  const text = fs.readFileSync(path.join(__dirname, "src", "data", "products.js"), "utf8");
+  const text = fs.readFileSync(path.join(__dirname, "..", "src", "data", "products.js"), "utf8");
   const marker = "export const products =";
   const start = text.indexOf(marker);
   if (start < 0) return [];

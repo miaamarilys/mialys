@@ -1,7 +1,7 @@
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
-const { handleApiRequest } = require("../../apiHandler.cjs");
+const { handleApiRequest } = require("../../server/apiHandler.cjs");
 
 export default async function handler(req, res) {
   try {

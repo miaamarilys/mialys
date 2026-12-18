@@ -15,7 +15,7 @@ process.env.VITE_FIREBASE_API_KEY = "";
 process.env.FIREBASE_API_KEY = "";
 process.env.SESSION_SECRET = "automated-test-session-secret-0123456789";
 
-const { handleApiRequest } = require("../apiHandler.cjs");
+const { handleApiRequest } = require("../server/apiHandler.cjs");
 
 async function callApi(method, url, body = null, cookie = "") {
   const req = {

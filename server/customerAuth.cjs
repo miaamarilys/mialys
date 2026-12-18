@@ -17,7 +17,7 @@ const {
 
 const STORE_PATH = process.env.VERCEL
   ? path.join(os.tmpdir(), "mialys-customers.json")
-  : path.join(__dirname, ".data", "customers.json");
+  : path.join(__dirname, "..", ".data", "customers.json");
 
 function ensureDir() {
   const dir = path.dirname(STORE_PATH);

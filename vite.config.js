@@ -3,14 +3,14 @@ import react from "@vitejs/plugin-react";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
-delete require.cache[require.resolve("./sessionAuth.cjs")];
-delete require.cache[require.resolve("./firestoreRest.cjs")];
-delete require.cache[require.resolve("./apiHandler.cjs")];
-delete require.cache[require.resolve("./whatsappCloud.cjs")];
-delete require.cache[require.resolve("./payphone.cjs")];
-delete require.cache[require.resolve("./customerAuth.cjs")];
-delete require.cache[require.resolve("./visits.cjs")];
-const { handleApiRequest } = require("./apiHandler.cjs");
+delete require.cache[require.resolve("./server/sessionAuth.cjs")];
+delete require.cache[require.resolve("./server/firestoreRest.cjs")];
+delete require.cache[require.resolve("./server/apiHandler.cjs")];
+delete require.cache[require.resolve("./server/whatsappCloud.cjs")];
+delete require.cache[require.resolve("./server/payphone.cjs")];
+delete require.cache[require.resolve("./server/customerAuth.cjs")];
+delete require.cache[require.resolve("./server/visits.cjs")];
+const { handleApiRequest } = require("./server/apiHandler.cjs");
 
 function apiPlugin() {
   return {

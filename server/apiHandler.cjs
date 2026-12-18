@@ -62,7 +62,7 @@ let cachedDefaultProducts = null;
 function loadDefaultProducts() {
   if (cachedDefaultProducts) return cachedDefaultProducts;
   try {
-    const text = fs.readFileSync(path.join(__dirname, "src", "data", "products.js"), "utf8");
+    const text = fs.readFileSync(path.join(__dirname, "..", "src", "data", "products.js"), "utf8");
     const marker = "export const products =";
     const start = text.indexOf(marker);
     if (start < 0) return [];
@@ -78,7 +78,7 @@ function loadDefaultProducts() {
 }
 
 function dataPath(name) {
-  const dir = process.env.VERCEL ? os.tmpdir() : path.join(__dirname, ".data");
+  const dir = process.env.VERCEL ? os.tmpdir() : path.join(__dirname, "..", ".data");
   return path.join(dir, name);
 }
 

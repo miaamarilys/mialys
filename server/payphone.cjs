@@ -7,14 +7,14 @@ loadEnvFile();
 
 const STORE_PATH = process.env.VERCEL
   ? path.join("/tmp", "mialys-payments.json")
-  : path.join(__dirname, ".data", "mialys-payments.json");
+  : path.join(__dirname, "..", ".data", "mialys-payments.json");
 
 const CREDS_PATH = process.env.VERCEL
   ? path.join("/tmp", "mialys-payphone.json")
-  : path.join(__dirname, ".data", "payphone.json");
+  : path.join(__dirname, "..", ".data", "payphone.json");
 
 function loadEnvFile() {
-  const envPath = path.join(__dirname, ".env");
+  const envPath = path.join(__dirname, "..", ".env");
   if (!fs.existsSync(envPath)) return;
   const text = fs.readFileSync(envPath, "utf8");
   for (const line of text.split(/\r?\n/)) {
