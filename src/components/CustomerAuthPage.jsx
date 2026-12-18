@@ -112,10 +112,10 @@ export default function CustomerAuthPage({ mode = "register", fromCheckout = fal
             <input
               required
               type="password"
-              minLength={4}
+              minLength={isRegister ? 8 : 4}
               value={form.password}
               onChange={(e) => update("password", e.target.value)}
-              placeholder="Mínimo 4 caracteres"
+              placeholder={isRegister ? "Mínimo 8 caracteres" : "Tu contraseña"}
             />
           </label>
           {error && <p className="customer-auth-error">{error}</p>}

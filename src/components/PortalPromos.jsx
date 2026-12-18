@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { loadPromos, savePromos } from "../services/promoService.js";
+import { hydratePromos, loadPromos, savePromos } from "../services/promoService.js";
 
 const EMPTY = { title: "", text: "", kind: "treatment", href: "#reservas", active: true };
 
@@ -10,6 +10,7 @@ export default function PortalPromos() {
 
   useEffect(() => {
     setPromos(loadPromos());
+    hydratePromos().then((live) => setPromos(live));
   }, []);
 
   function persist(next) {

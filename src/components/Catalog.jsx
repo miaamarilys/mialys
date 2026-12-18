@@ -12,6 +12,7 @@ import {
 import { usePhotos } from "../hooks/usePhotos.js";
 import { getProducts } from "../services/productService.js";
 import { addReview, getReviews, hydrateReviews, reviewSummary, subscribeReviews } from "../services/reviewService.js";
+import { getWishlist, subscribeWishlist, toggleFavorite } from "../services/wishlistService.js";
 import { getCustomer } from "../services/customerAuth.js";
 import { FlameIcon, CheckIcon, AlertTriangleIcon, CloseIcon } from "./Icons.jsx";
 
@@ -61,7 +62,11 @@ export default function Catalog({
   const { photos } = usePhotos();
   const [addedId, setAddedId] = useState(null);
   const [detailId, setDetailId] = useState(initialProductId);
+  const [wishlist, setWishlist] = useState(() => getWishlist());
+  const [onlyFavs, setOnlyFavs] = useState(false);
   const detail = productList.find((product) => product.id === detailId);
+
+  useEffect(() => subscribeWishlist(setWishlist), []);
 
   useEffect(() => {
     async function sync() {
@@ -81,6 +86,7 @@ export default function Catalog({
 
   const visible = useMemo(() => {
     const list = productList.filter((product) => {
+      if (onlyFavs && !wishlist.includes(String(product.id))) return false;
       if (categories.length && !categories.includes(groupOf(product))) return false;
       if (brands.length && !brands.some((b) => productMatchesBrand(product, b))) return false;
       if (showSkins && skins.length && product.skin && !skins.includes(product.skin)) return false;
@@ -91,19 +97,21 @@ export default function Catalog({
     if (sort === "mayor") return [...list].sort((a, b) => b.price - a.price);
     if (sort === "nombre") return [...list].sort((a, b) => a.name.localeCompare(b.name, "es"));
     return list;
-  }, [productList, categories, brands, skins, maxPrice, sort, showSkins]);
+  }, [productList, categories, brands, skins, maxPrice, sort, showSkins, onlyFavs, wishlist]);
 
   const activeCount =
     categories.length +
     brands.length +
     (showSkins ? skins.length : 0) +
-    (maxPrice < 55 ? 1 : 0);
+    (maxPrice < 55 ? 1 : 0) +
+    (onlyFavs ? 1 : 0);
 
   function clearAll() {
     setCategories([]);
     setBrands([]);
     setSkins([]);
     setMaxPrice(55);
+    setOnlyFavs(false);
   }
 
   function handleAdd(product) {
@@ -268,6 +276,15 @@ export default function Catalog({
                 ))}
               </select>
             </label>
+            <button
+              type="button"
+              className={`shop-filter-toggle${onlyFavs ? " is-active" : ""}`}
+              style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", ...(onlyFavs ? { background: "#b85c6f", color: "#fff", borderColor: "#b85c6f" } : {}) }}
+              aria-pressed={onlyFavs}
+              onClick={() => setOnlyFavs((v) => !v)}
+            >
+              {onlyFavs ? "♥" : "♡"} Favoritos{wishlist.length ? ` (${wishlist.length})` : ""}
+            </button>
             <p className="shop-count">
               {visible.length} {visible.length === 1 ? "producto" : "productos"}
             </p>
@@ -338,12 +355,40 @@ export default function Catalog({
                   >
                     <div className={photo ? "shop-photo has-photo" : "shop-photo"}>
                       {photo ? (
-                        <img src={photo} alt={product.name} />
+                        <img src={photo} alt={product.name} loading="lazy" decoding="async" />
                       ) : product.skin ? (
                         <CreamJar body={product.body} cap={product.cap} label={product.label} />
                       ) : null}
                       {badgeLabel && <span className={badgeClass}>{badgeLabel}</span>}
                       {cartQty > 0 && <span className="shop-cart-pill">En carrito ({cartQty})</span>}
+                      <button
+                        type="button"
+                        aria-label={wishlist.includes(String(product.id)) ? `Quitar ${product.name} de favoritos` : `Guardar ${product.name} en favoritos`}
+                        aria-pressed={wishlist.includes(String(product.id))}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setWishlist(toggleFavorite(product.id));
+                        }}
+                        style={{
+                          position: "absolute",
+                          top: "10px",
+                          right: "10px",
+                          zIndex: 4,
+                          width: "32px",
+                          height: "32px",
+                          borderRadius: "50%",
+                          border: "none",
+                          background: "rgba(255,255,255,0.9)",
+                          color: wishlist.includes(String(product.id)) ? "#c74363" : "#7c686d",
+                          fontSize: "16px",
+                          cursor: "pointer",
+                          display: "grid",
+                          placeItems: "center",
+                          boxShadow: "0 2px 8px rgba(0,0,0,0.08)",
+                        }}
+                      >
+                        {wishlist.includes(String(product.id)) ? "♥" : "♡"}
+                      </button>
                       <button
                         type="button"
                         className="shop-photo-open"
@@ -447,6 +492,17 @@ export default function Catalog({
         <ProductDetail
           product={detail}
           photo={photos[detail.id] || detail.image}
+          related={productList
+            .filter((p) => p.id !== detail.id && p.stock !== 0)
+            .sort((a, b) => {
+              const scoreA = (groupOf(a) === groupOf(detail) ? 2 : 0) + (a.brand === detail.brand ? 1 : 0);
+              const scoreB = (groupOf(b) === groupOf(detail) ? 2 : 0) + (b.brand === detail.brand ? 1 : 0);
+              return scoreB - scoreA;
+            })
+            .slice(0, 3)}
+          photos={photos}
+          onSelectRelated={(id) => setDetailId(id)}
+          onAddRelated={(item) => handleAdd(item)}
           onAdd={(qty) => {
             for (let i = 0; i < qty; i += 1) onAdd({ ...detail, name: fullName(detail) });
           }}
@@ -460,7 +516,7 @@ export default function Catalog({
 
 const CATEGORY_LABELS = Object.fromEntries(CATEGORIES);
 
-function ProductDetail({ product, photo, onAdd, onClose, onOpenLegal }) {
+function ProductDetail({ product, photo, related = [], photos = {}, onSelectRelated, onAddRelated, onAdd, onClose, onOpenLegal }) {
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
   const [zoom, setZoom] = useState(false);
@@ -513,7 +569,7 @@ function ProductDetail({ product, photo, onAdd, onClose, onOpenLegal }) {
         <div className={photo ? "detail-photo has-photo" : "detail-photo"}>
           {photo ? (
             <button type="button" className="detail-zoom" aria-label="Ampliar foto" onClick={() => setZoom(true)}>
-              <img src={photo} alt={name} />
+              <img src={photo} alt={name} loading="lazy" decoding="async" />
             </button>
           ) : product.skin ? (
             <CreamJar body={product.body} cap={product.cap} label={product.label} />
@@ -661,6 +717,70 @@ function ProductDetail({ product, photo, onAdd, onClose, onOpenLegal }) {
           >
             Pedir por WhatsApp
           </a>
+
+          {related.length > 0 && (
+            <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px solid rgba(0,0,0,0.08)" }}>
+              <p style={{ fontSize: "0.85rem", fontWeight: 600, margin: "0 0 0.6rem", color: "#5d4349" }}>
+                Combínalo con…
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: "0.6rem" }}>
+                {related.map((item) => {
+                  const relImg = photos[item.id] || item.image;
+                  return (
+                    <div
+                      key={item.id}
+                      style={{
+                        border: "1px solid rgba(0,0,0,0.08)",
+                        borderRadius: "10px",
+                        padding: "0.5rem",
+                        background: "#fff",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.35rem",
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onSelectRelated?.(item.id)}
+                        style={{ border: "none", background: "none", padding: 0, cursor: "pointer", textAlign: "left" }}
+                      >
+                        {relImg ? (
+                          <img
+                            src={relImg}
+                            alt={item.name}
+                            loading="lazy"
+                            decoding="async"
+                            style={{ width: "100%", height: "78px", objectFit: "cover", borderRadius: "7px" }}
+                          />
+                        ) : null}
+                        <div style={{ fontSize: "0.78rem", fontWeight: 600, marginTop: "0.3rem", color: "#3d2b30" }}>
+                          {item.name}
+                        </div>
+                      </button>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "auto" }}>
+                        <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{formatPrice(item.price)}</span>
+                        <button
+                          type="button"
+                          onClick={() => onAddRelated?.(item)}
+                          style={{
+                            border: "1px solid #b85c6f",
+                            background: "#fdf4f6",
+                            color: "#b85c6f",
+                            borderRadius: "6px",
+                            padding: "0.2rem 0.45rem",
+                            fontSize: "0.72rem",
+                            cursor: "pointer",
+                          }}
+                        >
+                          + Añadir
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -672,7 +792,7 @@ function ProductDetail({ product, photo, onAdd, onClose, onOpenLegal }) {
             setZoom(false);
           }}
         >
-          <img src={photo} alt={name} />
+          <img src={photo} alt={name} loading="lazy" decoding="async" />
           <button type="button" className="detail-close" aria-label="Cerrar foto ampliada">
             ×
           </button>

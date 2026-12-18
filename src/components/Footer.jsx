@@ -171,6 +171,7 @@ export default function Footer({ onNavigate, onOpenInfo, onOpenCatalog, onOpenAb
             <a href="/legal/envios" onClick={(event) => { event.preventDefault(); onOpenLegal?.("envios"); }}>Envíos</a>
             <a href="/legal/devoluciones" onClick={(event) => { event.preventDefault(); onOpenLegal?.("devoluciones"); }}>Cambios</a>
             <a href="/legal/privacidad" onClick={(event) => { event.preventDefault(); onOpenLegal?.("privacidad"); }}>Privacidad</a>
+            <a href="/legal/terminos" onClick={(event) => { event.preventDefault(); onOpenLegal?.("terminos"); }}>Términos</a>
           </nav>
           <div className="footer-social">
             <a href={SOCIAL.instagram} target="_blank" rel="noopener noreferrer" aria-label="Instagram">

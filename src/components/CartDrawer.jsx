@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { formatPrice, WHATSAPP_DISPLAY, whatsappLink, buildOrderMessage } from "../services/cartService.js";
 import { calculateCartSummary } from "../data/products.js";
-import { getCouponByCode } from "../services/couponService.js";
+import { getCouponByCode, hydrateCoupons } from "../services/couponService.js";
 import { getPaymentStatus } from "../services/paymentService.js";
 import {
   TrashIcon,
@@ -27,6 +27,7 @@ export default function CartDrawer({ open, items, customer, onClose, onQty, onOp
   useEffect(() => {
     if (!open) return undefined;
     getPaymentStatus().then((status) => setCardReady(Boolean(status?.configured)));
+    hydrateCoupons().catch(() => {});
     function onKeyDown(event) {
       if (event.key === "Escape") onClose();
     }

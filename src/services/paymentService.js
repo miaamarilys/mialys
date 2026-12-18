@@ -1,6 +1,6 @@
 export async function getPaymentStatus() {
   try {
-    const res = await fetch("/api/payments/status");
+    const res = await fetch("/api/payments/status", { credentials: "same-origin" });
     if (!res.ok) return { configured: false, provider: "payphone" };
     return await res.json();
   } catch {
@@ -11,6 +11,7 @@ export async function getPaymentStatus() {
 export async function prepareCardPayment(payload) {
   const res = await fetch("/api/payments/prepare", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -24,6 +25,7 @@ export async function prepareCardPayment(payload) {
 export async function savePayphoneCredentials({ token, storeId }) {
   const res = await fetch("/api/payments/credentials", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token, storeId }),
   });
@@ -37,6 +39,7 @@ export async function savePayphoneCredentials({ token, storeId }) {
 export async function confirmCardPayment({ id, clientTxId }) {
   const res = await fetch("/api/payments/confirm", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id, clientTxId }),
   });

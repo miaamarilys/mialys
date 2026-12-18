@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
-import { activeHomePromos, subscribePromos } from "../services/promoService.js";
+import { activeHomePromos, hydratePromos, subscribePromos } from "../services/promoService.js";
 
 export default function PromoStrip({ onOpenCatalog }) {
   const [promos, setPromos] = useState(() => activeHomePromos());
 
-  useEffect(() => subscribePromos(() => setPromos(activeHomePromos())), []);
+  useEffect(() => {
+    hydratePromos().then(() => setPromos(activeHomePromos()));
+    return subscribePromos(() => setPromos(activeHomePromos()));
+  }, []);
 
   if (!promos.length) return null;
 

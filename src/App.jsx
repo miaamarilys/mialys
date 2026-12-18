@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import About from "./components/About.jsx";
 import Benefits from "./components/Benefits.jsx";
-import PortalEmpresarial from "./components/PortalEmpresarial.jsx";
 import CardPaymentModal from "./components/CardPaymentModal.jsx";
 import CartDrawer from "./components/CartDrawer.jsx";
 import CategoryModal from "./components/CategoryModal.jsx";
@@ -25,12 +24,17 @@ import {
   choseStaffStore,
   getCustomer,
   grantAdminSession,
+  hydrateSession,
   isPortalSession,
   isStaffUser,
   logoutCustomer,
   markStaffStore,
   subscribeCustomer,
 } from "./services/customerAuth.js";
+import { hydrateCoupons } from "./services/couponService.js";
+import { hydrateStoreSettings } from "./data/legal.js";
+
+const PortalEmpresarial = lazy(() => import("./components/PortalEmpresarial.jsx"));
 import { recordPageVisit } from "./services/visitService.js";
 import { updateOrder } from "./services/orderService.js";
 import { confirmCardPayment } from "./services/paymentService.js";
@@ -117,17 +121,23 @@ export default function App() {
 
   useEffect(() => subscribeCustomer(setCustomer), []);
   useEffect(() => {
-    if (wantsPortalUrl() && isPortalSession()) {
-      normalizePortalUrl();
-      setBusinessOpen(true);
-      setAuthMode("");
-      return;
-    }
-    if (wantsPortalUrl() && !isPortalSession()) {
-      window.history.replaceState(null, "", "/login");
-      setBusinessOpen(false);
-      setAuthMode("login");
-    }
+    hydrateCoupons().catch(() => {});
+    hydrateStoreSettings().catch(() => {});
+    hydrateSession().then((verified) => {
+      if (wantsPortalUrl()) {
+        if (isStaffUser(verified)) {
+          normalizePortalUrl();
+          setBusinessOpen(true);
+          setAuthMode("");
+        } else {
+          window.history.replaceState(null, "", "/login");
+          setBusinessOpen(false);
+          setAuthMode("login");
+        }
+      } else if (!isStaffUser(verified)) {
+        setBusinessOpen(false);
+      }
+    });
   }, []);
   useEffect(() => {
     saveCart(cart);
@@ -481,10 +491,12 @@ export default function App() {
     }
   }, []);
 
-  // SI ESTÁ ACTIVO EL PORTAL EMPRESARIAL, RENDERIZA LA PÁGINA COMPLETA
+  // SI ESTÁ ACTIVO EL PORTAL EMPRESARIAL, RENDERIZA LA PÁGINA COMPLETA (LAZY)
   if (businessOpen) {
     return (
-      <PortalEmpresarial onBackToStore={handleCloseBusiness} onLogout={handlePortalLogout} />
+      <Suspense fallback={<div style={{ padding: "3rem", textAlign: "center" }}>Cargando portal empresarial…</div>}>
+        <PortalEmpresarial onBackToStore={handleCloseBusiness} onLogout={handlePortalLogout} />
+      </Suspense>
     );
   }
 

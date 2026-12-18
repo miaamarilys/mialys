@@ -1,5 +1,3 @@
-import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
-
 const CUSTOMER_KEY = "mialys_customer";
 const CUSTOMER_EVENT = "mialys-customer";
 const STAFF_STORE_KEY = "mialys_staff_store";
@@ -65,36 +63,44 @@ export function getCustomer() {
   return null;
 }
 
-function customerDocId(user) {
-  if (user?.email) return `e_${String(user.email).toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-  if (user?.phone) return `p_${user.phone}`;
-  return String(user?.id || "");
-}
-
 export function setCustomer(user) {
   if (user) {
     localStorage.setItem(CUSTOMER_KEY, JSON.stringify(user));
-    const docId = customerDocId(user);
-    if (docId && hasFirebase()) {
-      saveDoc("customers", docId, {
-        id: user.id || docId,
-        name: user.name || "",
-        phone: user.phone || "",
-        email: user.email || "",
-        picture: user.picture || "",
-        role: user.role || "customer",
-        googleId: user.googleId ? String(user.googleId) : "",
-        createdAt: user.createdAt || new Date().toISOString(),
-      }).catch(() => {});
-    }
-  } else localStorage.removeItem(CUSTOMER_KEY);
+  } else {
+    localStorage.removeItem(CUSTOMER_KEY);
+  }
   window.dispatchEvent(new Event(CUSTOMER_EVENT));
+}
+
+export async function hydrateSession() {
+  try {
+    const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+    if (!res.ok) return getCustomer();
+    const data = await res.json().catch(() => ({}));
+    if (data.authenticated && data.user) {
+      setCustomer(data.user);
+      if (isStaffUser(data.user)) {
+        localStorage.setItem("mialys_auth", "true");
+        document.body.classList.add("is-admin");
+      } else {
+        clearAdminSession();
+      }
+      return data.user;
+    }
+    // Server says no valid signed cookie -> clear spoofed/expired local state
+    setCustomer(null);
+    clearAdminSession();
+    return null;
+  } catch {
+    return getCustomer();
+  }
 }
 
 export function logoutCustomer() {
   setCustomer(null);
   clearAdminSession();
   clearStaffStore();
+  fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
 }
 
 export function subscribeCustomer(onChange) {
@@ -110,6 +116,7 @@ export function subscribeCustomer(onChange) {
 export async function registerCustomer({ name, phone, email, password }) {
   const res = await fetch("/api/auth/register", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, phone, email, password }),
   });
@@ -122,30 +129,14 @@ export async function registerCustomer({ name, phone, email, password }) {
 export async function loginWithGoogle(credential) {
   const res = await fetch("/api/auth/google", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ credential }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo entrar con Google" };
-  let user = data.user;
-  if (hasFirebase() && user?.email && !user.phone) {
-    try {
-      const rows = await listCollection("customers");
-      const found = (rows || []).find(
-        (row) => String(row.email || "").toLowerCase() === String(user.email).toLowerCase() && row.phone
-      );
-      if (found) {
-        user = {
-          ...user,
-          phone: found.phone,
-          name: user.name || found.name,
-          needsPhone: false,
-        };
-      }
-    } catch {}
-  }
-  setCustomer(user);
-  return { ok: true, user };
+  setCustomer(data.user);
+  return { ok: true, user: data.user };
 }
 
 export async function getGoogleClientId() {
@@ -161,11 +152,25 @@ export async function getGoogleClientId() {
 export async function linkGooglePhone({ email, phone, password }) {
   const res = await fetch("/api/auth/link-phone", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, phone, password }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo guardar el teléfono" };
+  setCustomer(data.user);
+  return { ok: true, user: data.user };
+}
+
+export async function updateProfile({ name, phone, email }) {
+  const res = await fetch("/api/auth/profile", {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, phone, email }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudieron actualizar tus datos" };
   setCustomer(data.user);
   return { ok: true, user: data.user };
 }
@@ -177,6 +182,7 @@ export function needsPhoneSetup(user) {
 export async function loginCustomer({ login, password }) {
   const res = await fetch("/api/auth/login", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ login, password }),
   });
@@ -190,39 +196,31 @@ export function getPortalOperator() {
   return getCustomer();
 }
 
-function actorQuery(actorEmail) {
-  return encodeURIComponent(String(actorEmail || ""));
-}
-
-export async function listAccounts(actorEmail) {
-  if (hasFirebase()) {
-    try {
-      const rows = await listCollection("customers");
-      if (Array.isArray(rows) && rows.length) return rows;
-    } catch {}
-  }
-  const res = await fetch(`/api/auth/accounts?actorEmail=${actorQuery(actorEmail)}`);
+export async function listAccounts() {
+  const res = await fetch("/api/auth/accounts", { credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) return [];
   return Array.isArray(data.users) ? data.users : [];
 }
 
-export async function saveAccount({ actorEmail, userId, name, email, phone, role }) {
+export async function saveAccount({ userId, name, email, phone, role }) {
   const res = await fetch("/api/auth/accounts", {
     method: "PATCH",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actorEmail, userId, name, email, phone, role }),
+    body: JSON.stringify({ userId, name, email, phone, role }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo guardar la cuenta" };
   return { ok: true, user: data.user };
 }
 
-export async function deleteAccount({ actorEmail, userId }) {
+export async function deleteAccount({ userId }) {
   const res = await fetch("/api/auth/accounts", {
     method: "DELETE",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ actorEmail, userId }),
+    body: JSON.stringify({ userId }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) return { ok: false, error: data.error || "No se pudo eliminar la cuenta" };

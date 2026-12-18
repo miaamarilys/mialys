@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { firestoreSaveDoc, firestoreList } = require("./firestoreRest.cjs");
+const { resolveSessionUser, isStaffRole } = require("./customerAuth.cjs");
 
 const TZ = "America/Guayaquil";
 const STORE_PATH = process.env.VERCEL
@@ -41,10 +42,10 @@ async function hydrateStore() {
   };
 }
 
-function writeStore(store) {
+async function writeStore(store) {
   ensureDir();
   fs.writeFileSync(STORE_PATH, JSON.stringify(store), "utf8");
-  firestoreSaveDoc("visits", "summary", store).catch(() => {});
+  await firestoreSaveDoc("visits", "summary", store).catch(() => {});
 }
 
 function tzParts(value = new Date()) {
@@ -209,19 +210,25 @@ async function handleVisits(req, res, url) {
       return true;
     }
     lastHitByIp.set(ip, now);
-    const store = readStore();
+    const store = await hydrateStore();
     const parts = tzParts(new Date());
     const hKey = hourKey(parts);
     const dKey = dayKey(parts);
     store.byHour[hKey] = Number(store.byHour[hKey] || 0) + 1;
     store.byDay[dKey] = Number(store.byDay[dKey] || 0) + 1;
     prune(store);
-    writeStore(store);
+    await writeStore(store);
     res.end(JSON.stringify({ ok: true }));
     return true;
   }
 
   if (pathName === "/api/visits/stats" && method === "GET") {
+    const actor = await resolveSessionUser(req);
+    if (!actor || !isStaffRole(actor.role)) {
+      res.statusCode = actor ? 403 : 401;
+      res.end(JSON.stringify({ ok: false, error: "Acceso restringido al equipo de la tienda." }));
+      return true;
+    }
     const viewRaw = String(url.searchParams.get("view") || "month").toLowerCase();
     const view = viewRaw === "day" || viewRaw === "year" ? viewRaw : "month";
     const refParam = String(url.searchParams.get("date") || "");

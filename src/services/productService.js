@@ -1,5 +1,5 @@
 import { products as defaultProducts, featured as defaultFeatured } from "../data/products.js";
-import { hasFirebase, listCollection, removeDoc, saveDoc } from "./firebaseStore.js";
+import { hasFirebase, listCollection } from "./firebaseStore.js";
 
 const CUSTOM_CATALOG_KEY = "mialys_custom_catalog";
 
@@ -45,7 +45,19 @@ function mapProduct(item) {
 export async function getProducts(includePaused = false) {
   let list = [];
 
-  if (hasFirebase()) {
+  try {
+    const res = await fetch(`/api/store/products${includePaused ? "?includePaused=1" : ""}`, {
+      credentials: "same-origin",
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data) && data.length > 0) {
+        list = data.map(mapProduct);
+      }
+    }
+  } catch {}
+
+  if (list.length === 0 && hasFirebase()) {
     try {
       const rows = await listCollection("products");
       if (Array.isArray(rows) && rows.length > 0) {
@@ -55,17 +67,6 @@ export async function getProducts(includePaused = false) {
   }
 
   if (list.length === 0) {
-    try {
-      const res = await fetch("/api/products");
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) list = data.map(mapProduct);
-      }
-    } catch {}
-  }
-
-  // 3. Fallback a catálogo local / predeterminado
-  if (list.length === 0) {
     const custom = getLocalCustomCatalog();
     list = custom && Array.isArray(custom) ? custom : [...defaultProducts];
   }
@@ -74,68 +75,24 @@ export async function getProducts(includePaused = false) {
   return list.filter((p) => !p.paused);
 }
 
-export async function applySaleStock(items) {
-  const qtyById = {};
-  for (const item of items || []) {
-    if (!item?.id) continue;
-    qtyById[item.id] = (qtyById[item.id] || 0) + Number(item.qty || 0);
-  }
-  if (!Object.keys(qtyById).length) return getProducts(true);
-
-  const all = await getProducts(true);
-  const updatedList = all.map((product) => {
-    const used = qtyById[product.id];
-    if (!used) return product;
-    return { ...product, stock: Math.max(0, Number(product.stock ?? 0) - used) };
-  });
-  saveLocalCustomCatalog(updatedList);
-
-  await Promise.all(
-    Object.keys(qtyById).map(async (id) => {
-      const product = updatedList.find((item) => item.id === id);
-      if (!product) return;
-      try {
-        await fetch(`/api/products/${id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ stock: product.stock }),
-        });
-      } catch {}
-      try {
-        await saveDoc("products", id, { stock: product.stock });
-      } catch {}
-    })
-  );
-
-  return updatedList;
-}
-
 export async function updateProduct(id, updates) {
+  const res = await fetch(`/api/store/products/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updates),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "No se pudo actualizar el producto");
+  }
   const all = await getProducts(true);
   const updatedList = all.map((p) => (p.id === id ? { ...p, ...updates } : p));
   saveLocalCustomCatalog(updatedList);
-
-  try {
-    await saveDoc("products", id, updates);
-  } catch (err) {
-    console.warn("Error actualizando producto en Firebase:", err);
-  }
-
-  try {
-    await fetch(`/api/products/${id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(updates),
-    });
-  } catch (err) {
-    console.warn("Error sincronizando producto en API local:", err);
-  }
-
   return updatedList;
 }
 
 export async function createProduct(newProduct) {
-  const all = await getProducts(true);
   const id = newProduct.id || `prod-${Date.now()}`;
   const productWithId = {
     ...newProduct,
@@ -147,84 +104,60 @@ export async function createProduct(newProduct) {
     image: newProduct.image || "/carrusel/nube.jpg",
   };
 
-  const updatedList = [productWithId, ...all];
+  const res = await fetch("/api/store/products", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(productWithId),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "No se pudo crear el producto");
+  }
+
+  const all = await getProducts(true);
+  const updatedList = all.some((p) => p.id === id) ? all : [productWithId, ...all];
   saveLocalCustomCatalog(updatedList);
-
-  try {
-    await saveDoc("products", id, productWithId);
-  } catch (err) {
-    console.warn("Error creando producto en Firebase:", err);
-  }
-
-  try {
-    await fetch("/api/products", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(productWithId),
-    });
-  } catch (err) {
-    console.warn("Error creando producto en API local:", err);
-  }
-
   return updatedList;
 }
 
-/**
- * Alterna el estado de pausa de un producto
- */
 export async function toggleProductPause(id) {
   const all = await getProducts(true);
   const target = all.find((p) => p.id === id);
   if (!target) return all;
-
-  const nextState = !target.paused;
-  return updateProduct(id, { paused: nextState });
+  return updateProduct(id, { paused: !target.paused });
 }
 
-/**
- * Alterna si un producto se muestra en la página principal (destacados)
- */
 export async function toggleProductFeatured(id) {
   const all = await getProducts(true);
   const target = all.find((p) => p.id === id);
   if (!target) return all;
-
   const defaultIds = defaultFeatured.map((p) => p.id);
   const isCurrentlyFeatured = target.featured !== undefined ? target.featured : defaultIds.includes(target.id);
   return updateProduct(id, { featured: !isCurrentlyFeatured });
 }
 
 export async function deleteProduct(id) {
+  const res = await fetch(`/api/store/products/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "No se pudo eliminar el producto");
+  }
   const all = await getProducts(true);
   const updatedList = all.filter((p) => p.id !== id);
   saveLocalCustomCatalog(updatedList);
-
-  try {
-    await removeDoc("products", id);
-  } catch (err) {
-    console.warn("Error al eliminar producto en Firebase:", err);
-  }
-
-  try {
-    await fetch(`/api/products/${id}`, { method: "DELETE" });
-  } catch (err) {
-    console.warn("Error al eliminar producto en API local:", err);
-  }
-
   return updatedList;
 }
 
-/**
- * Obtiene los productos que se muestran en la página principal
- */
 export async function getFeaturedProducts() {
   const allProducts = await getProducts(false);
   const defaultIds = defaultFeatured.map((p) => p.id);
-  
   const featured = allProducts.filter((p) => {
     if (p.featured !== undefined) return Boolean(p.featured);
     return defaultIds.includes(p.id);
   });
-
   return featured.length > 0 ? featured : defaultFeatured;
 }

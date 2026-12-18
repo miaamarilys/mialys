@@ -1,8 +1,4 @@
-import { applySaleStock } from "./productService.js";
-import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
-
 const ORDERS_STORAGE_KEY = "mialys_orders_data";
-const INVOICE_MIGRATED_KEY = "mialys_orders_invoice_v1";
 
 export function formatOrderNumber(id) {
   const digits = String(id || "").replace(/\D/g, "");
@@ -43,49 +39,12 @@ function withShippingZone(order) {
   return { ...order, shipping_zone: text.includes("quito") ? "quito" : "fuera" };
 }
 
-function migrateInvoiceIds(orders) {
-  const list = (orders || []).map(withShippingZone);
-  if (list.length && list.every((order) => /^\d{4,}$/.test(String(order.id)))) return list;
-
-  const sorted = [...list].sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
-  const next = sorted.map((order, index) => ({
-    ...order,
-    id: formatOrderNumber(index + 1),
-    tracking_number: "",
-    carrier: "",
-  }));
-  next.reverse();
-  saveLocalOrders(next);
-  try {
-    localStorage.setItem(INVOICE_MIGRATED_KEY, "true");
-  } catch {}
-  return next;
-}
-
-const SAMPLE_PHONES = new Set(["998765432", "987654321", "991234567"]);
-const SAMPLES_CLEARED_KEY = "mialys_orders_samples_cleared";
-
-function lastNine(phone) {
-  return String(phone || "").replace(/\D/g, "").slice(-9);
-}
-
-function stripDemoOrders(orders) {
-  try {
-    if (localStorage.getItem(SAMPLES_CLEARED_KEY) === "true") return orders;
-    const next = (orders || []).filter((order) => !SAMPLE_PHONES.has(lastNine(order.customer_phone)));
-    localStorage.setItem(SAMPLES_CLEARED_KEY, "true");
-    if (next.length !== (orders || []).length) saveLocalOrders(next);
-    return next;
-  } catch {
-    return orders || [];
-  }
-}
-
 function getLocalOrders() {
   try {
     const raw = localStorage.getItem(ORDERS_STORAGE_KEY);
     if (!raw) return [];
-    return stripDemoOrders(migrateInvoiceIds(JSON.parse(raw)));
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(withShippingZone) : [];
   } catch {
     return [];
   }
@@ -100,29 +59,29 @@ function saveLocalOrders(orders) {
 }
 
 export async function getOrders() {
-  if (hasFirebase()) {
-    try {
-      const rows = await listCollection("orders");
-      if (Array.isArray(rows) && rows.length > 0) {
-        const sorted = [...rows].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
-        return migrateInvoiceIds(sorted);
-      }
-    } catch (err) {
-      console.warn("Error al cargar pedidos de Firebase:", err);
-    }
-  }
-
   try {
-    const res = await fetch("/api/orders");
+    const res = await fetch("/api/store/orders", { credentials: "same-origin" });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data) && data.length > 0) {
-        return migrateInvoiceIds(data);
+      if (Array.isArray(data)) {
+        const normalized = data.map(withShippingZone);
+        saveLocalOrders(normalized);
+        return normalized;
       }
     }
   } catch {}
-
   return getLocalOrders();
+}
+
+export async function getMyOrders() {
+  try {
+    const res = await fetch("/api/store/orders/mine", { credentials: "same-origin" });
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.orders)) return data.orders.map(withShippingZone);
+    }
+  } catch {}
+  return [];
 }
 
 export async function createOrder({
@@ -135,22 +94,19 @@ export async function createOrder({
   total,
   paymentMethod = "Tarjeta de Crédito / Débito",
   notes = "",
-  status = "Pagado",
+  status = "Pendiente de comprobante",
   shipping = 0,
   shippingZone = "",
   city = "",
+  couponCode = "",
 }) {
-  const current = getLocalOrders();
-  const id = nextInvoiceId(current);
-
-  const newOrder = {
-    id,
+  const payload = {
     customer_name: customerName || "Cliente Web",
     customer_phone: customerPhone || "No especificado",
     customer_email: customerEmail,
     customer_address: customerAddress || "Retiro en local / Por coordinar",
     customer_tax_id: String(customerTaxId || "").replace(/\D/g, ""),
-    items: items.map((it) => ({
+    items: (items || []).map((it) => ({
       id: it.id,
       name: it.name,
       qty: it.qty,
@@ -160,57 +116,66 @@ export async function createOrder({
     shipping: Number(shipping || 0),
     shipping_zone: shippingZone || (String(customerAddress).toLowerCase().includes("quito") ? "quito" : "fuera"),
     city: city || "",
+    coupon_code: couponCode || "",
     payment_method: paymentMethod,
     status,
-    shipping_date: "",
     notes,
-    created_at: new Date().toISOString(),
   };
 
-  try {
-    await saveDoc("orders", newOrder.id, newOrder);
-  } catch (err) {
-    console.warn("Error guardando pedido en Firebase:", err);
+  const res = await fetch("/api/store/orders", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.order) {
+    throw new Error(data?.error || "No se pudo registrar el pedido en el servidor.");
   }
 
-  try {
-    await fetch("/api/orders", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(newOrder),
-    });
-  } catch (err) {
-    console.warn("Error guardando pedido en API local:", err);
-  }
+  const savedOrder = withShippingZone(data.order);
+  const current = getLocalOrders().filter((o) => o.id !== savedOrder.id);
+  saveLocalOrders([savedOrder, ...current]);
+  window.dispatchEvent(new Event("mialys-catalog-updated"));
+  return savedOrder;
+}
 
-  const updated = [newOrder, ...current];
+export async function uploadOrderReceipt(id, { phone = "", receiptUrl }) {
+  const res = await fetch(`/api/store/orders/${encodeURIComponent(id)}/receipt`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ phone, receiptUrl }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    return { ok: false, error: data?.error || "No se pudo subir el comprobante." };
+  }
+  const current = getLocalOrders();
+  const updated = current.map((o) => (o.id === id ? { ...o, ...(data.order || {}) } : o));
   saveLocalOrders(updated);
-  await applySaleStock(items);
-
-  return newOrder;
+  return { ok: true, order: data.order };
 }
 
 export async function updateOrder(id, fields) {
   try {
-    await saveDoc("orders", id, fields);
-  } catch (err) {
-    console.warn("Error actualizando pedido en Firebase:", err);
-  }
-
-  try {
-    await fetch(`/api/orders/${id}`, {
+    const res = await fetch(`/api/store/orders/${encodeURIComponent(id)}`, {
       method: "PUT",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(fields),
     });
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const current = getLocalOrders();
+      const updated = current.map((order) =>
+        order.id === id ? { ...order, ...(data.order || fields) } : order
+      );
+      saveLocalOrders(updated);
+      return updated;
+    }
   } catch (err) {
-    console.warn("Error actualizando pedido en API local:", err);
+    console.warn("Error actualizando pedido:", err);
   }
-
-  const current = getLocalOrders();
-  const updated = current.map((order) =>
-    order.id === id ? { ...order, ...fields } : order
-  );
-  saveLocalOrders(updated);
-  return updated;
+  return getLocalOrders();
 }

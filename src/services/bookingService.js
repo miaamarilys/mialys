@@ -1,5 +1,3 @@
-import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
-
 const KEY = "mialys_bookings";
 const EVENT = "mialys-bookings";
 
@@ -34,49 +32,49 @@ export function getLocalBookings() {
 }
 
 export async function getBookings() {
-  if (hasFirebase()) {
-    try {
-      const rows = await listCollection("bookings");
-      if (Array.isArray(rows) && rows.length) {
+  try {
+    const res = await fetch("/api/store/bookings", { credentials: "same-origin" });
+    if (res.ok) {
+      const rows = await res.json();
+      if (Array.isArray(rows)) {
         const sorted = [...rows].sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
         saveLocal(sorted);
         return sorted;
       }
-    } catch {}
-  }
-  return loadLocal().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+    }
+  } catch {}
+  return getLocalBookings();
 }
 
 export async function createBooking(input) {
-  const booking = {
-    id: `b_${Date.now()}`,
-    treatmentId: input.treatmentId || "",
-    treatmentTitle: input.treatmentTitle || "Tratamiento",
-    name: String(input.name || "").trim(),
-    phone: String(input.phone || "").trim(),
-    date: input.date || "",
-    time: input.time || "",
-    notes: String(input.notes || "").trim(),
-    status: "Pendiente",
-    createdAt: new Date().toISOString(),
-  };
-  const next = [booking, ...loadLocal()];
-  saveLocal(next);
   try {
-    await saveDoc("bookings", booking.id, booking);
-  } catch {}
-  return { ok: true, booking };
+    const res = await fetch("/api/store/bookings", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.booking) {
+      saveLocal([data.booking, ...loadLocal().filter((b) => b.id !== data.booking.id)]);
+      return { ok: true, booking: data.booking };
+    }
+    return { ok: false, error: data?.error || "No se pudo registrar la reserva" };
+  } catch {
+    return { ok: false, error: "Error de conexión al reservar" };
+  }
 }
 
 export async function updateBookingStatus(id, status) {
   if (!BOOKING_STATUSES.includes(status)) return { ok: false };
+  const res = await fetch(`/api/store/bookings/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) return { ok: false };
   const next = loadLocal().map((row) => (row.id === id ? { ...row, status } : row));
   saveLocal(next);
-  const found = next.find((row) => row.id === id);
-  if (found) {
-    try {
-      await saveDoc("bookings", id, found);
-    } catch {}
-  }
   return { ok: true };
 }

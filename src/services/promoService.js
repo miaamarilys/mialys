@@ -36,7 +36,7 @@ function normalize(promo) {
     kind: promo.kind === "treatment" || promo.kind === "coupon" ? promo.kind : "product",
     title: String(promo.title || "").trim(),
     text: String(promo.text || "").trim(),
-    href: promo.href || (promo.kind === "treatment" ? "#reservas" : "#catalogo"),
+    href: promo.href || (promo.kind === "treatment" ? "#reservas" : "/catalogo"),
     active: promo.active !== false,
   };
 }
@@ -49,11 +49,31 @@ export function loadPromos() {
   return defaultPromos();
 }
 
-export function savePromos(list) {
+export function savePromos(list, syncRemote = true) {
   const next = (list || []).map(normalize).filter((row) => row.title);
   localStorage.setItem(KEY, JSON.stringify(next));
   window.dispatchEvent(new Event(EVENT));
+  if (syncRemote) {
+    fetch("/api/store/promos", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ promos: next }),
+    }).catch(() => {});
+  }
   return next;
+}
+
+export async function hydratePromos() {
+  try {
+    const res = await fetch("/api/store/promos", { credentials: "same-origin" });
+    if (!res.ok) return loadPromos();
+    const data = await res.json();
+    if (Array.isArray(data) && data.length) {
+      return savePromos(data, false);
+    }
+  } catch {}
+  return loadPromos();
 }
 
 export function activeHomePromos() {

@@ -24,7 +24,7 @@ import { getLocalConversations, subscribeChats, totalUnread } from "../services/
 import WhatsAppInbox from "./WhatsAppInbox.jsx";
 import ChatScriptsPage from "./ChatScriptsPage.jsx";
 import { BRAND_FILTERS } from "../data/products.js";
-import { generateCouponCode, loadCoupons, saveCoupons } from "../services/couponService.js";
+import { deleteCouponRemote, generateCouponCode, hydrateCoupons, loadCoupons, saveCoupons } from "../services/couponService.js";
 import PortalBookings from "./PortalBookings.jsx";
 import PortalPromos from "./PortalPromos.jsx";
 import { getPaymentStatus, savePayphoneCredentials } from "../services/paymentService.js";
@@ -78,6 +78,7 @@ const MONTH_SHORT = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Se
 const ORDER_STATUS_MAP = {
   "Pendiente de pago": { label: "Pendiente de pago", badgeClass: "status-wait" },
   "Pendiente de comprobante": { label: "Pendiente de comprobante", badgeClass: "status-wait" },
+  "Comprobante recibido": { label: "Comprobante recibido", badgeClass: "status-paid" },
   "En preparación": { label: "En preparación", badgeClass: "status-prep" },
   "Enviado": { label: "Enviado en camino", badgeClass: "status-sent" },
   "Entregado": { label: "Completado", badgeClass: "status-done" },
@@ -354,9 +355,23 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
   async function loadData() {
     setLoadingOrders(true);
     setLoadingProducts(true);
-    listAccounts(getPortalOperator()?.email)
+    listAccounts()
       .then((data) => setAccounts(data || []))
       .catch(() => setAccounts([]));
+    hydrateCoupons()
+      .then((liveCoupons) => {
+        if (Array.isArray(liveCoupons) && liveCoupons.length) setCoupons(liveCoupons);
+      })
+      .catch(() => {});
+    fetch("/api/store/settings", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((liveSettings) => {
+        if (liveSettings && typeof liveSettings === "object" && Object.keys(liveSettings).length) {
+          setStoreSettings((prev) => ({ ...prev, ...liveSettings }));
+          localStorage.setItem("mialys_store_settings", JSON.stringify(liveSettings));
+        }
+      })
+      .catch(() => {});
     const [ordersData, productsData] = await Promise.all([
       getOrders().catch(() => []),
       getProducts(true).catch(() => []),
@@ -679,13 +694,6 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
       : [...coupons, payload];
 
     persistCoupons(nextList);
-    try {
-      fetch("/api/coupons", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-    } catch {}
     showToastMsg(editingCoupon ? `Cupón ${codeClean} actualizado` : `Cupón ${codeClean} creado`);
     resetCouponForm();
   }
@@ -716,9 +724,7 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
     if (!code) return;
     persistCoupons(coupons.filter((c) => c.code !== code));
     if (editingCoupon === code) resetCouponForm();
-    try {
-      fetch(`/api/coupons/${code}`, { method: "DELETE" });
-    } catch {}
+    deleteCouponRemote(code);
     setCouponToDelete("");
     showToastMsg(`Cupón ${code} eliminado`);
   }
@@ -739,8 +745,9 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
     e.preventDefault();
     localStorage.setItem("mialys_store_settings", JSON.stringify(storeSettings));
     try {
-      fetch("/api/settings", {
+      fetch("/api/store/settings", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(storeSettings),
       });
@@ -3130,6 +3137,20 @@ export default function PortalEmpresarial({ onBackToStore, onLogout }) {
                   {orderZone(selectedOrder) === "fuera" ? " · incluye recargo" : ""}
                   {Number(selectedOrder.shipping) > 0 ? ` · ${formatPrice(selectedOrder.shipping)}` : ""}
                 </div>
+                {selectedOrder.receipt_url && (
+                  <div className="data-address" style={{ marginTop: "0.75rem" }}>
+                    <span className="data-lbl">Comprobante Deuna subido por el cliente:</span>
+                    <div style={{ marginTop: "0.35rem" }}>
+                      <a href={selectedOrder.receipt_url} target="_blank" rel="noopener noreferrer">
+                        <img
+                          src={selectedOrder.receipt_url}
+                          alt={`Comprobante del pedido #${formatOrderNumber(selectedOrder.id)}`}
+                          style={{ maxWidth: "100%", maxHeight: "220px", borderRadius: "8px", border: "1px solid rgba(0,0,0,0.12)" }}
+                        />
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* PRODUCTOS COMPRADOS */}

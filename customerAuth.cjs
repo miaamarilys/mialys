@@ -1,9 +1,22 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const {
+  firestoreList,
+  firestoreSaveDoc,
+  firestoreDeleteDoc,
+} = require("./firestoreRest.cjs");
+const {
+  setSessionCookie,
+  clearSessionCookie,
+  getSession,
+  clientIp,
+  checkRateLimit,
+} = require("./sessionAuth.cjs");
 
 const STORE_PATH = process.env.VERCEL
-  ? path.join("/tmp", "mialys-customers.json")
+  ? path.join(os.tmpdir(), "mialys-customers.json")
   : path.join(__dirname, ".data", "customers.json");
 
 function ensureDir() {
@@ -21,38 +34,11 @@ function readLocalUsers() {
   }
 }
 
-function firebaseProject() {
-  return (process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || "").trim();
-}
-
-function firebaseKey() {
-  return (process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || "").trim();
-}
-
 function customerDocId(user) {
   if (user?.email) return `e_${String(user.email).toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
   if (user?.googleId) return `g_${user.googleId}`;
   if (user?.phone) return `p_${user.phone}`;
   return String(user?.id || `cus-${Date.now()}`);
-}
-
-function toFirestoreFields(obj) {
-  const fields = {};
-  Object.entries(obj || {}).forEach(([key, value]) => {
-    if (value === undefined || value === null) return;
-    if (value === "" && ["phone", "salt", "passHash"].includes(key)) return;
-    if (typeof value === "boolean") fields[key] = { booleanValue: value };
-    else fields[key] = { stringValue: String(value) };
-  });
-  return { fields };
-}
-
-function fromFirestoreDoc(doc) {
-  const out = {};
-  Object.entries(doc.fields || {}).forEach(([key, value]) => {
-    out[key] = value.stringValue ?? (value.booleanValue !== undefined ? value.booleanValue : "");
-  });
-  return out;
 }
 
 function mergeUserLists(...lists) {
@@ -79,67 +65,43 @@ function mergeUserLists(...lists) {
       picture: user.picture || current.picture,
       googleId: user.googleId || current.googleId,
       name: user.name || current.name,
+      role: normalizeRole(user.role || current.role),
     });
   });
   return [...map.values()];
 }
 
-async function firestoreListCustomers() {
-  const project = firebaseProject();
-  const key = firebaseKey();
-  if (!project || !key) return [];
-  try {
-    const res = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/customers?key=${encodeURIComponent(key)}`
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.documents || []).map(fromFirestoreDoc).filter((user) => user.email || user.phone || user.id);
-  } catch {
-    return [];
-  }
-}
-
-async function firestoreSaveUser(user) {
-  const project = firebaseProject();
-  const key = firebaseKey();
-  if (!project || !key || !user) return;
-  const id = customerDocId(user);
-  try {
-    await fetch(
-      `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/customers/${id}?key=${encodeURIComponent(key)}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          toFirestoreFields({
-            id: user.id || id,
-            name: user.name || "",
-            phone: user.phone || "",
-            email: user.email || "",
-            picture: user.picture || "",
-            googleId: user.googleId || "",
-            salt: user.salt || "",
-            passHash: user.passHash || "",
-            role: normalizeRole(user.role),
-            createdAt: user.createdAt || new Date().toISOString(),
-          })
-        ),
-      }
-    );
-  } catch {}
-}
-
 async function readUsers() {
   const local = readLocalUsers();
-  const remote = await firestoreListCustomers();
+  const remote = await firestoreList("customers");
   return mergeUserLists(local, remote);
 }
 
-async function writeUsers(list) {
+async function saveSingleUser(user) {
+  if (!user) return;
+  const id = customerDocId(user);
+  await firestoreSaveDoc("customers", id, {
+    id: user.id || id,
+    name: user.name || "",
+    phone: user.phone || "",
+    email: user.email || "",
+    picture: user.picture || "",
+    googleId: user.googleId || "",
+    salt: user.salt || "",
+    passHash: user.passHash || "",
+    role: normalizeRole(user.role),
+    createdAt: user.createdAt || new Date().toISOString(),
+  }).catch(() => {});
+}
+
+async function writeUsers(list, changedUser = null) {
   ensureDir();
   fs.writeFileSync(STORE_PATH, JSON.stringify(list, null, 2), "utf8");
-  await Promise.all((list || []).map((user) => firestoreSaveUser(user)));
+  if (changedUser) {
+    await saveSingleUser(changedUser);
+    return;
+  }
+  await Promise.all((list || []).map((user) => saveSingleUser(user)));
 }
 
 function normalizePhone(phone) {
@@ -155,6 +117,14 @@ function hashPassword(password, salt) {
   return crypto.pbkdf2Sync(String(password), salt, 12000, 32, "sha256").toString("hex");
 }
 
+function verifyPassword(password, salt, expectedHash) {
+  if (!salt || !expectedHash) return false;
+  const computed = hashPassword(password, salt);
+  const a = Buffer.from(computed);
+  const b = Buffer.from(String(expectedHash));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 function normalizeRole(role) {
   const value = String(role || "customer").trim().toLowerCase();
   if (value === "super_admin" || value === "admin") return value;
@@ -165,10 +135,6 @@ function findUserByEmail(users, email) {
   const value = String(email || "").trim().toLowerCase();
   if (!value) return null;
   return users.find((entry) => String(entry.email || "").toLowerCase() === value) || null;
-}
-
-function actorRole(users, email) {
-  return normalizeRole(findUserByEmail(users, email)?.role);
 }
 
 function isStaffRole(role) {
@@ -193,6 +159,19 @@ function publicUser(user) {
   };
 }
 
+async function resolveSessionUser(req) {
+  const session = getSession(req);
+  if (!session) return null;
+  const users = await readUsers();
+  const matched =
+    (session.id && users.find((u) => u.id === session.id)) ||
+    (session.email && findUserByEmail(users, session.email)) ||
+    (session.phone && users.find((u) => u.phone === normalizePhone(session.phone))) ||
+    null;
+  if (!matched) return null;
+  return { ...matched, role: normalizeRole(matched.role) };
+}
+
 function readBody(req) {
   if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
     return Promise.resolve(req.body);
@@ -208,6 +187,7 @@ function readBody(req) {
     let raw = "";
     req.on("data", (chunk) => {
       raw += chunk;
+      if (raw.length > 64000) req.destroy();
     });
     req.on("end", () => {
       try {
@@ -229,14 +209,71 @@ async function handleCustomerAuth(req, res, url) {
   const pathName = url.pathname.replace(/\/+$/, "") || "/";
   const method = req.method;
 
+  if (pathName === "/api/auth/me" && method === "GET") {
+    const user = await resolveSessionUser(req);
+    if (!user) {
+      json(res, 200, { ok: false, authenticated: false, user: null });
+      return true;
+    }
+    json(res, 200, { ok: true, authenticated: true, user: publicUser(user) });
+    return true;
+  }
+
+  if (pathName === "/api/auth/logout" && method === "POST") {
+    clearSessionCookie(req, res);
+    json(res, 200, { ok: true });
+    return true;
+  }
+
+  if (pathName === "/api/auth/profile" && method === "PATCH") {
+    const actor = await resolveSessionUser(req);
+    if (!actor) {
+      json(res, 401, { ok: false, error: "Inicia sesión para actualizar tus datos." });
+      return true;
+    }
+    const body = await readBody(req);
+    const users = await readUsers();
+    const target =
+      users.find((entry) => entry.id === actor.id) ||
+      (actor.email ? findUserByEmail(users, actor.email) : null);
+    if (!target) {
+      json(res, 404, { ok: false, error: "Cuenta no encontrada." });
+      return true;
+    }
+    const nextName = body.name !== undefined ? String(body.name || "").trim() : target.name;
+    const nextPhone = body.phone !== undefined ? normalizePhone(body.phone) : target.phone;
+    const nextEmail = body.email !== undefined ? String(body.email || "").trim().toLowerCase() : target.email;
+
+    if (nextPhone && users.some((u) => u.id !== target.id && u.phone === nextPhone)) {
+      json(res, 409, { ok: false, error: "Ese teléfono ya pertenece a otra cuenta." });
+      return true;
+    }
+    if (nextEmail && users.some((u) => u.id !== target.id && u.email && u.email === nextEmail)) {
+      json(res, 409, { ok: false, error: "Ese correo ya pertenece a otra cuenta." });
+      return true;
+    }
+    if (nextName) target.name = nextName;
+    if (body.phone !== undefined) target.phone = nextPhone;
+    if (body.email !== undefined) target.email = nextEmail;
+    await writeUsers(users, target);
+    setSessionCookie(req, res, target);
+    json(res, 200, { ok: true, user: publicUser(target) });
+    return true;
+  }
+
   if (pathName === "/api/auth/register" && method === "POST") {
+    const limit = checkRateLimit(`register:${clientIp(req)}`, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      json(res, 429, { ok: false, error: "Demasiados intentos. Intenta de nuevo en unos minutos." });
+      return true;
+    }
     const body = await readBody(req);
     const name = String(body.name || "").trim();
     const phone = normalizePhone(body.phone);
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    if (!name || !phone || password.length < 4) {
-      json(res, 400, { ok: false, error: "Nombre, teléfono y una clave de al menos 4 caracteres." });
+    if (!name || !phone || password.length < 8) {
+      json(res, 400, { ok: false, error: "Nombre, teléfono válido y una clave de al menos 8 caracteres." });
       return true;
     }
     const users = await readUsers();
@@ -256,18 +293,28 @@ async function handleCustomerAuth(req, res, url) {
       role: "customer",
     };
     users.push(user);
-    await writeUsers(users);
+    await writeUsers(users, user);
+    setSessionCookie(req, res, user);
     json(res, 200, { ok: true, user: publicUser(user) });
     return true;
   }
 
   if (pathName === "/api/auth/link-phone" && method === "POST") {
+    const actor = await resolveSessionUser(req);
+    if (!actor) {
+      json(res, 401, { ok: false, error: "Debes iniciar sesión con Google antes de vincular tu teléfono." });
+      return true;
+    }
     const body = await readBody(req);
-    const email = String(body.email || "").trim().toLowerCase();
+    const email = String(body.email || actor.email || "").trim().toLowerCase();
     const phone = normalizePhone(body.phone);
     const password = String(body.password || "");
-    if (!email || !phone || password.length < 4) {
-      json(res, 400, { ok: false, error: "Necesitas teléfono y una clave de al menos 4 caracteres." });
+    if (!actor.email || actor.email.toLowerCase() !== email) {
+      json(res, 403, { ok: false, error: "Solo puedes vincular el teléfono de tu propia sesión." });
+      return true;
+    }
+    if (!email || !phone || password.length < 8) {
+      json(res, 400, { ok: false, error: "Necesitas teléfono válido y una clave de al menos 8 caracteres." });
       return true;
     }
     const users = await readUsers();
@@ -284,7 +331,8 @@ async function handleCustomerAuth(req, res, url) {
     user.phone = phone;
     user.salt = crypto.randomBytes(16).toString("hex");
     user.passHash = hashPassword(password, user.salt);
-    await writeUsers(users);
+    await writeUsers(users, user);
+    setSessionCookie(req, res, user);
     json(res, 200, { ok: true, user: publicUser(user) });
     return true;
   }
@@ -333,7 +381,7 @@ async function handleCustomerAuth(req, res, url) {
           role: "customer",
         };
         users.push(user);
-        await writeUsers(users);
+        await writeUsers(users, user);
       } else {
         let changed = false;
         if (!user.googleId) {
@@ -352,8 +400,9 @@ async function handleCustomerAuth(req, res, url) {
           user.role = "customer";
           changed = true;
         }
-        if (changed) await writeUsers(users);
+        if (changed) await writeUsers(users, user);
       }
+      setSessionCookie(req, res, user);
       json(res, 200, { ok: true, user: publicUser(user) });
     } catch {
       json(res, 500, { ok: false, error: "No se pudo conectar con Google." });
@@ -362,6 +411,11 @@ async function handleCustomerAuth(req, res, url) {
   }
 
   if (pathName === "/api/auth/login" && method === "POST") {
+    const limit = checkRateLimit(`login:${clientIp(req)}`, 15, 15 * 60 * 1000);
+    if (!limit.allowed) {
+      json(res, 429, { ok: false, error: "Demasiados intentos de acceso. Espera unos minutos." });
+      return true;
+    }
     const body = await readBody(req);
     const login = String(body.login || body.email || body.phone || "").trim().toLowerCase();
     const password = String(body.password || "");
@@ -384,21 +438,22 @@ async function handleCustomerAuth(req, res, url) {
       });
       return true;
     }
-    if (!user.salt || hashPassword(password, user.salt) !== user.passHash) {
+    if (!verifyPassword(password, user.salt, user.passHash)) {
       json(res, 401, { ok: false, error: "Teléfono/correo o clave incorrectos." });
       return true;
     }
+    setSessionCookie(req, res, user);
     json(res, 200, { ok: true, user: publicUser(user) });
     return true;
   }
 
   if (pathName === "/api/auth/accounts" && method === "GET") {
-    const users = await readUsers();
-    const actorEmail = String(url.searchParams.get("actorEmail") || "").trim().toLowerCase();
-    if (!isStaffRole(actorRole(users, actorEmail))) {
-      json(res, 403, { ok: false, error: "No tienes acceso a las cuentas." });
+    const actor = await resolveSessionUser(req);
+    if (!actor || !isStaffRole(actor.role)) {
+      json(res, actor ? 403 : 401, { ok: false, error: "No tienes acceso a las cuentas." });
       return true;
     }
+    const users = await readUsers();
     json(res, 200, {
       ok: true,
       users: users.map((user) => ({
@@ -411,13 +466,13 @@ async function handleCustomerAuth(req, res, url) {
   }
 
   if (pathName === "/api/auth/accounts" && method === "PATCH") {
-    const body = await readBody(req);
-    const users = await readUsers();
-    const actorEmail = String(body.actorEmail || "").trim().toLowerCase();
-    if (actorRole(users, actorEmail) !== "super_admin") {
-      json(res, 403, { ok: false, error: "Solo la super administradora puede editar cuentas." });
+    const actor = await resolveSessionUser(req);
+    if (!actor || actor.role !== "super_admin") {
+      json(res, actor ? 403 : 401, { ok: false, error: "Solo la super administradora puede editar cuentas." });
       return true;
     }
+    const body = await readBody(req);
+    const users = await readUsers();
     const userId = String(body.userId || "").trim();
     const user = users.find((entry) => entry.id === userId);
     if (!user) {
@@ -433,26 +488,26 @@ async function handleCustomerAuth(req, res, url) {
     if (body.email !== undefined) user.email = String(body.email || "").trim().toLowerCase();
     if (body.phone !== undefined) user.phone = normalizePhone(body.phone);
     user.role = nextRole;
-    await writeUsers(users);
+    await writeUsers(users, user);
     json(res, 200, { ok: true, user: publicUser(user) });
     return true;
   }
 
   if (pathName === "/api/auth/accounts" && method === "DELETE") {
-    const body = await readBody(req);
-    const users = await readUsers();
-    const actorEmail = String(body.actorEmail || "").trim().toLowerCase();
-    if (actorRole(users, actorEmail) !== "super_admin") {
-      json(res, 403, { ok: false, error: "Solo la super administradora puede eliminar cuentas." });
+    const actor = await resolveSessionUser(req);
+    if (!actor || actor.role !== "super_admin") {
+      json(res, actor ? 403 : 401, { ok: false, error: "Solo la super administradora puede eliminar cuentas." });
       return true;
     }
+    const body = await readBody(req);
+    const users = await readUsers();
     const userId = String(body.userId || "").trim();
     const user = users.find((entry) => entry.id === userId);
     if (!user) {
       json(res, 404, { ok: false, error: "No se encontró esa cuenta." });
       return true;
     }
-    if (String(user.email || "").toLowerCase() === actorEmail) {
+    if (user.id === actor.id || (actor.email && String(user.email || "").toLowerCase() === actor.email.toLowerCase())) {
       json(res, 403, { ok: false, error: "No puedes eliminar tu propia cuenta." });
       return true;
     }
@@ -460,7 +515,10 @@ async function handleCustomerAuth(req, res, url) {
       json(res, 403, { ok: false, error: "Debe quedar al menos una super administradora." });
       return true;
     }
-    await writeUsers(users.filter((entry) => entry.id !== userId));
+    const remaining = users.filter((entry) => entry.id !== userId);
+    ensureDir();
+    fs.writeFileSync(STORE_PATH, JSON.stringify(remaining, null, 2), "utf8");
+    await firestoreDeleteDoc("customers", customerDocId(user)).catch(() => {});
     json(res, 200, { ok: true });
     return true;
   }
@@ -468,4 +526,9 @@ async function handleCustomerAuth(req, res, url) {
   return false;
 }
 
-module.exports = { handleCustomerAuth, normalizePhone };
+module.exports = {
+  handleCustomerAuth,
+  normalizePhone,
+  resolveSessionUser,
+  isStaffRole,
+};

@@ -1,18 +1,38 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{collection}/{document=**} {
-      allow read, write: if collection in [
-        'customers',
-        'orders',
-        'products',
-        'photos',
-        'chats',
-        'contacts',
-        'coupons',
-        'visits',
-        'settings'
-      ];
+    // Colecciones públicas de solo lectura desde el navegador.
+    // Toda escritura y toda lectura de datos privados pasa por /api/* con sesión firmada
+    // y Cuenta de Servicio de Firebase en el servidor.
+    match /products/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /photos/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /promos/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /coupons/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /reviews/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /settings/{document=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Colecciones privadas: bloqueadas al acceso directo desde el navegador
+    // (customers, orders, chats, contacts, bookings, visits, payments, private_settings)
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

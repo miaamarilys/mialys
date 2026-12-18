@@ -3,6 +3,8 @@ import react from "@vitejs/plugin-react";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
+delete require.cache[require.resolve("./sessionAuth.cjs")];
+delete require.cache[require.resolve("./firestoreRest.cjs")];
 delete require.cache[require.resolve("./apiHandler.cjs")];
 delete require.cache[require.resolve("./whatsappCloud.cjs")];
 delete require.cache[require.resolve("./payphone.cjs")];

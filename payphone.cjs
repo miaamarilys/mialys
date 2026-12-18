@@ -1,11 +1,17 @@
 const fs = require("fs");
 const path = require("path");
+const { firestoreGetDoc, firestoreSaveDoc } = require("./firestoreRest.cjs");
+const { resolveSessionUser } = require("./customerAuth.cjs");
 
 loadEnvFile();
 
 const STORE_PATH = process.env.VERCEL
   ? path.join("/tmp", "mialys-payments.json")
   : path.join(__dirname, ".data", "mialys-payments.json");
+
+const CREDS_PATH = process.env.VERCEL
+  ? path.join("/tmp", "mialys-payphone.json")
+  : path.join(__dirname, ".data", "payphone.json");
 
 function loadEnvFile() {
   const envPath = path.join(__dirname, ".env");
@@ -25,10 +31,6 @@ function loadEnvFile() {
   }
 }
 
-const CREDS_PATH = process.env.VERCEL
-  ? path.join("/tmp", "mialys-payphone.json")
-  : path.join(__dirname, ".data", "payphone.json");
-
 function readSavedCredentials() {
   try {
     if (!fs.existsSync(CREDS_PATH)) return {};
@@ -39,7 +41,7 @@ function readSavedCredentials() {
   }
 }
 
-function saveCredentials({ token, storeId }) {
+async function saveCredentials({ token, storeId }) {
   ensureStoreDir();
   const current = readSavedCredentials();
   const next = {
@@ -48,6 +50,7 @@ function saveCredentials({ token, storeId }) {
     updatedAt: new Date().toISOString(),
   };
   fs.writeFileSync(CREDS_PATH, JSON.stringify(next, null, 2), "utf8");
+  await firestoreSaveDoc("private_settings", "payphone", next).catch(() => {});
   return next;
 }
 
@@ -60,6 +63,21 @@ function getConfig() {
     token,
     storeId,
     apiBase,
+    configured: Boolean(token && storeId),
+  };
+}
+
+async function getConfigAsync() {
+  const base = getConfig();
+  if (base.configured) return base;
+  const remote = await firestoreGetDoc("private_settings", "payphone");
+  if (!remote) return base;
+  const token = (process.env.PAYPHONE_TOKEN || remote.token || base.token || "").trim();
+  const storeId = (process.env.PAYPHONE_STORE_ID || remote.storeId || base.storeId || "").trim();
+  return {
+    token,
+    storeId,
+    apiBase: base.apiBase,
     configured: Boolean(token && storeId),
   };
 }
@@ -109,17 +127,23 @@ function writePayments(list) {
   fs.writeFileSync(STORE_PATH, JSON.stringify(list, null, 2), "utf8");
 }
 
-function upsertPayment(entry) {
+async function upsertPayment(entry) {
   const list = readPayments();
   const idx = list.findIndex((p) => p.orderId === entry.orderId || p.clientTxId === entry.clientTxId);
   if (idx >= 0) list[idx] = { ...list[idx], ...entry };
   else list.unshift(entry);
   writePayments(list);
+  if (entry.orderId) {
+    await firestoreSaveDoc("payments", String(entry.orderId), list[idx >= 0 ? idx : 0]).catch(() => {});
+  }
   return entry;
 }
 
-function findPayment(clientTxId) {
-  return readPayments().find((p) => p.clientTxId === clientTxId || p.orderId === clientTxId) || null;
+async function findPayment(clientTxId) {
+  const local = readPayments().find((p) => p.clientTxId === clientTxId || p.orderId === clientTxId);
+  if (local) return local;
+  if (!clientTxId) return null;
+  return firestoreGetDoc("payments", String(clientTxId));
 }
 
 function readBody(req) {
@@ -137,6 +161,7 @@ function readBody(req) {
     let raw = "";
     req.on("data", (chunk) => {
       raw += chunk;
+      if (raw.length > 64000) req.destroy();
     });
     req.on("end", () => {
       try {
@@ -161,7 +186,7 @@ function redirect(res, location) {
 }
 
 async function payphoneFetch(pathname, body) {
-  const cfg = getConfig();
+  const cfg = await getConfigAsync();
   const res = await fetch(`${cfg.apiBase}${pathname}`, {
     method: "POST",
     headers: {
@@ -174,16 +199,38 @@ async function payphoneFetch(pathname, body) {
   return { ok: res.ok, status: res.status, data };
 }
 
+async function computeAuthoritativeAmount(orderId, payload) {
+  // Prefer the already-validated order total stored on the server/Firestore
+  const { getOrderById, calculateServerOrderTotal } = require("./apiHandler.cjs");
+  if (typeof getOrderById === "function" && orderId) {
+    const existing = await getOrderById(orderId);
+    if (existing && Number(existing.total) > 0) {
+      return Number(existing.total);
+    }
+  }
+  // Fallback: recalculate directly from server catalog + shipping + coupon
+  if (typeof calculateServerOrderTotal === "function" && Array.isArray(payload.items) && payload.items.length) {
+    const calc = await calculateServerOrderTotal({
+      items: payload.items,
+      couponCode: payload.couponCode || "",
+      shippingZone: payload.shippingZone || (String(payload.customer?.city || "").toLowerCase().includes("quito") ? "quito" : "fuera"),
+    });
+    if (calc.ok && calc.total > 0) return calc.total;
+  }
+  return 0;
+}
+
 async function preparePayment(req, payload) {
-  const cfg = getConfig();
+  const cfg = await getConfigAsync();
   if (!cfg.configured) {
-    return { ok: false, error: "Falta PAYPHONE_TOKEN o PAYPHONE_STORE_ID en .env" };
+    return { ok: false, error: "Falta PAYPHONE_TOKEN o PAYPHONE_STORE_ID en .env o Configuración" };
   }
 
   const orderId = String(payload.orderId || "").slice(0, 50);
-  const amount = toCents(payload.amount);
+  const authoritativeTotal = await computeAuthoritativeAmount(orderId, payload);
+  const amount = toCents(authoritativeTotal);
   if (!orderId || amount < 1) {
-    return { ok: false, error: "Pedido o monto inválido" };
+    return { ok: false, error: "Pedido o monto inválido (no se pudo verificar el total en el servidor)" };
   }
 
   const origin = publicUrl(req);
@@ -247,7 +294,7 @@ async function preparePayment(req, payload) {
     return { ok: false, error: message, details: result.data };
   }
 
-  upsertPayment({
+  await upsertPayment({
     orderId,
     clientTxId: orderId,
     paymentId: result.data.paymentId,
@@ -262,11 +309,12 @@ async function preparePayment(req, payload) {
     payWithCard: result.data.payWithCard,
     payWithPayPhone: result.data.payWithPayPhone,
     orderId,
+    verifiedTotal: authoritativeTotal,
   };
 }
 
 async function confirmPayment(id, clientTxId) {
-  const cfg = getConfig();
+  const cfg = await getConfigAsync();
   if (!cfg.configured) return { ok: false, approved: false, error: "PayPhone no configurado" };
 
   const rawId = String(id || "").trim();
@@ -280,7 +328,7 @@ async function confirmPayment(id, clientTxId) {
   const orderId = data.clientTransactionId || clientTxId;
   const paymentMethod = "Tarjeta PayPhone";
 
-  upsertPayment({
+  await upsertPayment({
     orderId,
     clientTxId: orderId,
     status: approved ? "approved" : "canceled",
@@ -316,7 +364,7 @@ async function handlePayments(req, res, url) {
   const method = req.method;
 
   if (pathName === "/api/payments/status" && method === "GET") {
-    const cfg = getConfig();
+    const cfg = await getConfigAsync();
     json(res, 200, {
       configured: cfg.configured,
       provider: "payphone",
@@ -327,6 +375,11 @@ async function handlePayments(req, res, url) {
   }
 
   if (pathName === "/api/payments/credentials" && method === "POST") {
+    const actor = await resolveSessionUser(req);
+    if (!actor || actor.role !== "super_admin") {
+      json(res, actor ? 403 : 401, { ok: false, error: "Solo la super administradora puede guardar credenciales de PayPhone." });
+      return true;
+    }
     const body = await readBody(req);
     const token = String(body.token || "").trim();
     const storeId = String(body.storeId || "").trim();
@@ -334,7 +387,7 @@ async function handlePayments(req, res, url) {
       json(res, 400, { ok: false, error: "Pega el Token y el Store ID de Payphone Developer." });
       return true;
     }
-    saveCredentials({ token, storeId });
+    await saveCredentials({ token, storeId });
     json(res, 200, { ok: true, configured: true, hasToken: true, hasStoreId: true });
     return true;
   }
@@ -355,7 +408,7 @@ async function handlePayments(req, res, url) {
 
   if (pathName === "/api/payments/result" && method === "GET") {
     const orderId = url.searchParams.get("order") || url.searchParams.get("clientTxId") || "";
-    const found = findPayment(orderId);
+    const found = await findPayment(orderId);
     json(res, 200, {
       orderId,
       approved: found?.status === "approved",
@@ -381,4 +434,4 @@ async function handlePayments(req, res, url) {
   return false;
 }
 
-module.exports = { handlePayments, getConfig };
+module.exports = { handlePayments, getConfig, getConfigAsync };

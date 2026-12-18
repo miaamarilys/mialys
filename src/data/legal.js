@@ -1,6 +1,20 @@
 import { formatPrice, getShippingRules } from "./products.js";
 
-export const LEGAL_SLUGS = ["vendedor", "envios", "devoluciones", "privacidad"];
+export const LEGAL_SLUGS = ["vendedor", "envios", "devoluciones", "privacidad", "terminos"];
+
+export async function hydrateStoreSettings() {
+  try {
+    const res = await fetch("/api/store/settings");
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data && typeof data === "object" && Object.keys(data).length) {
+      localStorage.setItem("mialys_store_settings", JSON.stringify(data));
+      window.dispatchEvent(new Event("mialys-settings-updated"));
+      return data;
+    }
+  } catch {}
+  return null;
+}
 
 export function getStoreProfile() {
   try {
@@ -30,6 +44,7 @@ export function legalNav() {
     { slug: "envios", title: "Envíos" },
     { slug: "devoluciones", title: "Cambios y devoluciones" },
     { slug: "privacidad", title: "Privacidad" },
+    { slug: "terminos", title: "Términos y condiciones" },
   ];
 }
 
@@ -127,6 +142,34 @@ export function getLegalPage(slug) {
           paragraphs: [
             "Puedes pedir acceso, corrección o eliminación de tu cuenta desde “Tu cuenta” o por WhatsApp.",
             "El cobro con tarjeta se hace en PayPhone: el número de tarjeta no se escribe ni se guarda en Mialys.",
+          ],
+        },
+      ],
+    },
+    terminos: {
+      title: "Términos y condiciones",
+      summary: "Condiciones de compra, pagos, reservas y uso de la tienda Mialys Skin.",
+      blocks: [
+        {
+          heading: "Pedidos y precios",
+          paragraphs: [
+            "Todos los precios publicados en Mialys Skin están expresados en dólares de los Estados Unidos (USD).",
+            "Los pedidos quedan confirmados una vez validado el pago por PayPhone o verificado el comprobante de transferencia Deuna.",
+            "Nos reservamos el derecho de actualizar precios, stock y promociones sin previo aviso antes de la confirmación del pedido.",
+          ],
+        },
+        {
+          heading: "Envíos y responsabilidad",
+          paragraphs: [
+            "El cliente es responsable de proporcionar una dirección exacta y un número de WhatsApp activo para coordinar la entrega.",
+            "Los tiempos de entrega son estimados según la ciudad y disponibilidad del courier.",
+          ],
+        },
+        {
+          heading: "Tratamientos y propiedad intelectual",
+          paragraphs: [
+            "Las reservas de tratamientos están sujetas a confirmación de horario por parte de nuestro equipo.",
+            "Las marcas comercializadas pertenecen a sus respectivos fabricantes; Mialys Skin comercializa productos originales y tratamientos de estética.",
           ],
         },
       ],

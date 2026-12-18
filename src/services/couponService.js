@@ -37,11 +37,40 @@ export function loadCoupons() {
   return defaultCoupons();
 }
 
-export function saveCoupons(list) {
+export function saveCoupons(list, syncRemote = true) {
   const next = (list || []).map(normalizeCoupon).filter((coupon) => coupon.code);
   localStorage.setItem(COUPONS_KEY, JSON.stringify(next));
   window.dispatchEvent(new Event(COUPONS_EVENT));
+  if (syncRemote) {
+    fetch("/api/store/coupons", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ coupons: next }),
+    }).catch(() => {});
+  }
   return next;
+}
+
+export async function hydrateCoupons() {
+  try {
+    const res = await fetch("/api/store/coupons", { credentials: "same-origin" });
+    if (!res.ok) return loadCoupons();
+    const data = await res.json();
+    if (Array.isArray(data) && data.length) {
+      return saveCoupons(data, false);
+    }
+  } catch {}
+  return loadCoupons();
+}
+
+export async function deleteCouponRemote(code) {
+  try {
+    await fetch(`/api/store/coupons/${encodeURIComponent(code)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+    });
+  } catch {}
 }
 
 export function getCouponByCode(code) {

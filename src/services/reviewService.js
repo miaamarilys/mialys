@@ -1,5 +1,3 @@
-import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
-
 const KEY = "mialys_reviews";
 const EVENT = "mialys-reviews";
 
@@ -44,9 +42,12 @@ export function addReview(productId, { name, rating, text }) {
   const all = loadAll();
   all[id] = [review, ...(all[id] || [])];
   saveAll(all);
-  if (hasFirebase()) {
-    saveDoc("reviews", review.id, { ...review, productId: id }).catch(() => {});
-  }
+  fetch("/api/store/reviews", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ productId: id, name: review.name, rating: stars, text: review.text }),
+  }).catch(() => {});
   return { ok: true, review };
 }
 
@@ -61,16 +62,17 @@ export function subscribeReviews(onChange) {
 }
 
 export async function hydrateReviews() {
-  if (!hasFirebase()) return;
   try {
-    const rows = await listCollection("reviews");
+    const res = await fetch("/api/store/reviews", { credentials: "same-origin" });
+    if (!res.ok) return;
+    const rows = await res.json();
     if (!Array.isArray(rows) || !rows.length) return;
     const all = loadAll();
     rows.forEach((row) => {
       const pid = row.productId;
       if (!pid) return;
       const list = all[pid] || [];
-      if (list.some((item) => item.id === row.id)) return;
+      if (list.some((item) => item.id === row.id || (item.name === row.name && item.text === row.text))) return;
       all[pid] = [...list, row];
     });
     saveAll(all);

@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { formatPrice } from "../services/cartService.js";
-import { createOrder } from "../services/orderService.js";
+import { createOrder, uploadOrderReceipt } from "../services/orderService.js";
 import { calculateCartSummary, whatsappLink } from "../data/products.js";
 import { TRANSFER_QR, TRANSFER_URL } from "../config/store.js";
 import { getPaymentStatus, prepareCardPayment } from "../services/paymentService.js";
@@ -36,6 +36,7 @@ export default function CardPaymentModal({
   const [payMethod, setPayMethod] = useState(initialMethod === "card" ? "card" : "transfer");
   const [cardPayUrl, setCardPayUrl] = useState("");
   const [cardOrderId, setCardOrderId] = useState("");
+  const [receiptState, setReceiptState] = useState({ uploading: false, uploaded: false, preview: "", error: "" });
 
   useEffect(() => {
     if (!open) {
@@ -44,6 +45,7 @@ export default function CardPaymentModal({
       setProcessing(false);
       setCardPayUrl("");
       setCardOrderId("");
+      setReceiptState({ uploading: false, uploaded: false, preview: "", error: "" });
       return;
     }
     if (summary?.zone) setZone(summary.zone);
@@ -66,6 +68,53 @@ export default function CardPaymentModal({
   const finalSummary = calculateCartSummary(items, summary?.couponApplied?.code || null, zone);
   const cardReady = Boolean(gateway.configured);
   const isTransfer = payMethod === "transfer";
+
+  function compressReceiptImage(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("No se pudo leer la imagen."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("El archivo no es una imagen válida."));
+        img.onload = () => {
+          const maxSide = 900;
+          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.72));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleReceiptUpload(event) {
+    const file = event.target.files?.[0];
+    if (!file || !completedOrder) return;
+    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
+      setReceiptState({ uploading: false, uploaded: false, preview: "", error: "Usa una foto JPG, PNG o WebP." });
+      return;
+    }
+    setReceiptState({ uploading: true, uploaded: false, preview: "", error: "" });
+    try {
+      const compressed = await compressReceiptImage(file);
+      const result = await uploadOrderReceipt(completedOrder.id, {
+        phone: completedOrder.customer_phone,
+        receiptUrl: compressed,
+      });
+      if (!result.ok) {
+        setReceiptState({ uploading: false, uploaded: false, preview: "", error: result.error });
+        return;
+      }
+      setReceiptState({ uploading: false, uploaded: true, preview: compressed, error: "" });
+    } catch (err) {
+      setReceiptState({ uploading: false, uploaded: false, preview: "", error: err.message || "Error al subir el comprobante." });
+    }
+  }
 
   function receiptWhatsApp(order) {
     return whatsappLink(
@@ -120,6 +169,7 @@ export default function CardPaymentModal({
           customerTaxId: taxDigits,
           items,
           total: finalSummary.total,
+          couponCode: finalSummary.couponApplied?.code || "",
           paymentMethod: "Tarjeta PayPhone (pendiente)",
           status: "Pendiente de pago",
           shipping: finalSummary.shipping,
@@ -131,7 +181,9 @@ export default function CardPaymentModal({
         sessionStorage.setItem("mialys_pending_pay", newOrder.id);
         const prepared = await prepareCardPayment({
           orderId: newOrder.id,
-          amount: finalSummary.total,
+          amount: newOrder.total ?? finalSummary.total,
+          couponCode: finalSummary.couponApplied?.code || "",
+          shippingZone: finalSummary.zone,
           items,
           customer: {
             name: name.trim(),
@@ -161,6 +213,7 @@ export default function CardPaymentModal({
         customerTaxId: taxDigits,
         items,
         total: finalSummary.total,
+        couponCode: finalSummary.couponApplied?.code || "",
         paymentMethod: "Transferencia Deuna",
         status: "Pendiente de comprobante",
         shipping: finalSummary.shipping,
@@ -238,8 +291,44 @@ export default function CardPaymentModal({
               <p><MapPinIcon size={15} /> <strong>Entrega:</strong> {completedOrder.customer_address}</p>
               <p><TruckIcon size={15} /> <strong>Pedido:</strong> #{completedOrder.id}</p>
             </div>
+            <div
+              style={{
+                margin: "0.75rem 0",
+                padding: "0.75rem",
+                borderRadius: "10px",
+                border: "1px dashed #b85c6f",
+                background: "#fdf7f8",
+                textAlign: "center",
+              }}
+            >
+              <p style={{ margin: "0 0 0.45rem", fontSize: "0.86rem", fontWeight: 600 }}>
+                {receiptState.uploaded ? "✓ Comprobante recibido en el portal" : "Sube tu comprobante aquí (opcional)"}
+              </p>
+              {receiptState.preview ? (
+                <img
+                  src={receiptState.preview}
+                  alt="Vista previa del comprobante"
+                  style={{ maxHeight: "150px", borderRadius: "8px", marginBottom: "0.5rem", objectFit: "contain" }}
+                />
+              ) : null}
+              {!receiptState.uploaded && (
+                <label className="btn btn-pay-secondary" style={{ display: "inline-block", cursor: "pointer" }}>
+                  {receiptState.uploading ? "Subiendo comprobante…" : "Elegir foto del comprobante"}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={receiptState.uploading}
+                    onChange={handleReceiptUpload}
+                    style={{ display: "none" }}
+                  />
+                </label>
+              )}
+              {receiptState.error ? (
+                <p style={{ color: "#b91c1c", fontSize: "0.8rem", margin: "0.4rem 0 0" }}>{receiptState.error}</p>
+              ) : null}
+            </div>
             <a className="btn btn-wa-secondary" href={receiptWhatsApp(completedOrder)} target="_blank" rel="noopener noreferrer">
-              <WhatsAppIcon size={18} /> Enviar comprobante por WhatsApp
+              <WhatsAppIcon size={18} /> O enviar comprobante por WhatsApp
             </a>
             <button type="button" className="btn btn-full" onClick={onClose}>
               Volver a la tienda

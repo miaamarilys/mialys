@@ -45,10 +45,10 @@ export default function CompleteGooglePhone({ user, onDone, onError }) {
         <input
           required
           type="password"
-          minLength={4}
+          minLength={8}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Mínimo 4 caracteres"
+          placeholder="Mínimo 8 caracteres"
         />
       </label>
       {error && <p className="customer-auth-error">{error}</p>}

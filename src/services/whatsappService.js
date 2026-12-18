@@ -1,19 +1,24 @@
 import {
   appendChatMessage,
   chatPhone,
+  customerChatId,
+  getChatVisitor,
   getLocalConversations,
   mergeConversations,
   setChatReadAt,
   setLocalConversations,
 } from "./chatService.js";
-import { hasFirebase, listCollection, saveDoc } from "./firebaseStore.js";
+import { getCustomer, isStaffUser } from "./customerAuth.js";
 
 export async function getWhatsAppStatus() {
+  try {
+    const res = await fetch("/api/whatsapp/status", { credentials: "same-origin" });
+    if (res.ok) return await res.json();
+  } catch {}
   return { configured: true, local: true };
 }
 
 export async function sendWhatsAppMessage({ to, text, name, source, direction = "out", avatar = "" }) {
-  await getWhatsAppConversations().catch(() => []);
   const local = appendChatMessage({
     phone: to,
     name,
@@ -24,15 +29,10 @@ export async function sendWhatsAppMessage({ to, text, name, source, direction = 
   });
   if (!local) return { ok: false, error: "Falta el teléfono o el mensaje" };
 
-  if (hasFirebase() && local.phone) {
-    try {
-      await saveDoc("chats", local.phone, local);
-    } catch {}
-  }
-
   try {
     const res = await fetch(direction === "in" ? "/api/whatsapp/inbound" : "/api/whatsapp/send", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ to, text, name, source, avatar }),
     });
@@ -54,15 +54,10 @@ export async function markChatRead(phone) {
     return { ...convo, unread: 0, lastReadAt: readAt };
   });
   setLocalConversations(local);
-  const saved = local.find((convo) => chatPhone(convo.phone) === id);
-  if (hasFirebase() && saved?.phone) {
-    try {
-      await saveDoc("chats", saved.phone, { unread: 0, lastReadAt: readAt });
-    } catch {}
-  }
   try {
     await fetch("/api/whatsapp/read", {
       method: "POST",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone: id, lastReadAt: readAt }),
     });
@@ -70,20 +65,20 @@ export async function markChatRead(phone) {
   return local;
 }
 
-export async function getWhatsAppConversations() {
-  const local = getLocalConversations();
+export async function getWhatsAppConversations(phoneFilter = "") {
   let remote = [];
-  if (hasFirebase()) {
-    try {
-      const rows = await listCollection("chats");
-      if (Array.isArray(rows)) remote = rows;
-    } catch {}
-  }
+  const user = getCustomer();
+  const isStaff = isStaffUser(user);
+  const ownPhone =
+    phoneFilter ||
+    (!isStaff ? customerChatId(user) || getChatVisitor()?.phone || "" : "");
+
+  const query = !isStaff && ownPhone ? `?phone=${encodeURIComponent(ownPhone)}` : "";
   try {
-    const res = await fetch("/api/whatsapp/conversations");
+    const res = await fetch(`/api/whatsapp/conversations${query}`, { credentials: "same-origin" });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data.conversations)) remote = [...remote, ...data.conversations];
+      if (Array.isArray(data.conversations)) remote = data.conversations;
     }
   } catch {}
   const merged = mergeConversations(getLocalConversations(), remote);

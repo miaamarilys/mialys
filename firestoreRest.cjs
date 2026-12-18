@@ -1,9 +1,93 @@
+const crypto = require("crypto");
+
+let cachedToken = { accessToken: "", expiresAt: 0 };
+
 function firebaseProject() {
   return (process.env.VITE_FIREBASE_PROJECT_ID || process.env.FIREBASE_PROJECT_ID || "").trim();
 }
 
 function firebaseKey() {
   return (process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || "").trim();
+}
+
+function getServiceAccount() {
+  const rawJson = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
+  if (rawJson) {
+    try {
+      const decoded = rawJson.startsWith("{") ? rawJson : Buffer.from(rawJson, "base64").toString("utf8");
+      const parsed = JSON.parse(decoded);
+      if (parsed.client_email && parsed.private_key) {
+        return {
+          clientEmail: String(parsed.client_email).trim(),
+          privateKey: String(parsed.private_key).replace(/\\n/g, "\n"),
+          projectId: String(parsed.project_id || "").trim(),
+        };
+      }
+    } catch {}
+  }
+  const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || "").trim();
+  const privateKey = (process.env.FIREBASE_PRIVATE_KEY || "").trim().replace(/\\n/g, "\n");
+  if (clientEmail && privateKey) {
+    return { clientEmail, privateKey, projectId: firebaseProject() };
+  }
+  return null;
+}
+
+function hasServiceAccount() {
+  return Boolean(getServiceAccount());
+}
+
+function base64Url(input) {
+  return Buffer.from(input).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function getAdminAccessToken() {
+  const sa = getServiceAccount();
+  if (!sa) return "";
+  if (cachedToken.accessToken && Date.now() < cachedToken.expiresAt - 120000) {
+    return cachedToken.accessToken;
+  }
+  try {
+    const now = Math.floor(Date.now() / 1000);
+    const header = base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+    const claims = base64Url(
+      JSON.stringify({
+        iss: sa.clientEmail,
+        scope: "https://www.googleapis.com/auth/datastore",
+        aud: "https://oauth2.googleapis.com/token",
+        iat: now,
+        exp: now + 3600,
+      })
+    );
+    const unsigned = `${header}.${claims}`;
+    const signer = crypto.createSign("RSA-SHA256");
+    signer.update(unsigned);
+    signer.end();
+    const signature = signer
+      .sign(sa.privateKey, "base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+    const assertion = `${unsigned}.${signature}`;
+
+    const res = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion,
+      }).toString(),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.access_token) return "";
+    cachedToken = {
+      accessToken: data.access_token,
+      expiresAt: Date.now() + Number(data.expires_in || 3600) * 1000,
+    };
+    return cachedToken.accessToken;
+  } catch {
+    return "";
+  }
 }
 
 function encodeValue(value) {
@@ -62,45 +146,119 @@ function decodeFields(fields) {
 }
 
 function decodeDocument(doc) {
-  return decodeFields(doc.fields || {});
+  const fields = decodeFields(doc.fields || {});
+  if (!fields.id && doc.name) {
+    fields.id = String(doc.name).split("/").pop();
+  }
+  return fields;
 }
 
-function docUrl(collection, id) {
-  const project = firebaseProject();
+async function authHeadersAndQuery() {
+  const token = await getAdminAccessToken();
+  if (token) {
+    return { headers: { Authorization: `Bearer ${token}` }, keyParam: "" };
+  }
   const key = firebaseKey();
-  if (!project || !key || !collection || !id) return "";
+  return { headers: {}, keyParam: key ? `key=${encodeURIComponent(key)}` : "" };
+}
+
+function buildUrl(base, queryParts) {
+  const q = queryParts.filter(Boolean).join("&");
+  return q ? `${base}?${q}` : base;
+}
+
+function docBaseUrl(collection, id) {
+  const sa = getServiceAccount();
+  const project = firebaseProject() || sa?.projectId || "";
+  if (!project || !collection || !id) return "";
   return `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/${collection}/${encodeURIComponent(
     String(id)
-  )}?key=${encodeURIComponent(key)}`;
-}
-
-function collectionUrl(collection) {
-  const project = firebaseProject();
-  const key = firebaseKey();
-  if (!project || !key || !collection) return "";
-  return `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/${collection}?pageSize=300&key=${encodeURIComponent(
-    key
   )}`;
 }
 
+function collectionBaseUrl(collection) {
+  const sa = getServiceAccount();
+  const project = firebaseProject() || sa?.projectId || "";
+  if (!project || !collection) return "";
+  return `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents/${collection}`;
+}
+
+async function firestoreGetDoc(collection, id) {
+  const base = docBaseUrl(collection, id);
+  if (!base) return null;
+  const { headers, keyParam } = await authHeadersAndQuery();
+  if (!headers.Authorization && !keyParam) return null;
+  try {
+    const res = await fetch(buildUrl(base, [keyParam]), { headers });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return decodeDocument(data);
+  } catch {
+    return null;
+  }
+}
+
 async function firestoreSaveDoc(collection, id, data) {
-  const url = docUrl(collection, id);
-  if (!url) return { ok: false, error: "Firebase no configurado" };
-  const res = await fetch(url, {
+  const base = docBaseUrl(collection, id);
+  if (!base) return { ok: false, error: "Firebase no configurado" };
+  const { headers, keyParam } = await authHeadersAndQuery();
+  if (!headers.Authorization && !keyParam) return { ok: false, error: "Firebase sin credenciales" };
+  const payload = { ...data, id: String(id) };
+  const res = await fetch(buildUrl(base, [keyParam]), {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(encodeDocument({ ...data, id: String(id) })),
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(encodeDocument(payload)),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) return { ok: false, status: res.status, error: body.error?.message || res.statusText };
   return { ok: true };
 }
 
+async function firestorePatchFields(collection, id, fields) {
+  const base = docBaseUrl(collection, id);
+  if (!base) return { ok: false, error: "Firebase no configurado" };
+  const { headers, keyParam } = await authHeadersAndQuery();
+  if (!headers.Authorization && !keyParam) return { ok: false, error: "Firebase sin credenciales" };
+  const cleanFields = {};
+  Object.entries(fields || {}).forEach(([k, v]) => {
+    if (v !== undefined) cleanFields[k] = v;
+  });
+  const keys = Object.keys(cleanFields);
+  if (!keys.length) return { ok: true };
+  const maskParams = keys.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`);
+  const res = await fetch(buildUrl(base, [...maskParams, keyParam]), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...headers },
+    body: JSON.stringify(encodeDocument(cleanFields)),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, status: res.status, error: body.error?.message || res.statusText };
+  return { ok: true };
+}
+
+async function firestoreDeleteDoc(collection, id) {
+  const base = docBaseUrl(collection, id);
+  if (!base) return { ok: false, error: "Firebase no configurado" };
+  const { headers, keyParam } = await authHeadersAndQuery();
+  if (!headers.Authorization && !keyParam) return { ok: false, error: "Firebase sin credenciales" };
+  const res = await fetch(buildUrl(base, [keyParam]), {
+    method: "DELETE",
+    headers,
+  });
+  if (!res.ok && res.status !== 404) {
+    const body = await res.json().catch(() => ({}));
+    return { ok: false, status: res.status, error: body.error?.message || res.statusText };
+  }
+  return { ok: true };
+}
+
 async function firestoreList(collection) {
-  const url = collectionUrl(collection);
-  if (!url) return [];
+  const base = collectionBaseUrl(collection);
+  if (!base) return [];
+  const { headers, keyParam } = await authHeadersAndQuery();
+  if (!headers.Authorization && !keyParam) return [];
   try {
-    const res = await fetch(url);
+    const res = await fetch(buildUrl(base, ["pageSize=300", keyParam]), { headers });
     if (!res.ok) return [];
     const data = await res.json();
     return (data.documents || []).map((doc) => decodeDocument(doc));
@@ -120,7 +278,11 @@ function safeId(value, prefix = "id") {
 module.exports = {
   firebaseProject,
   firebaseKey,
+  hasServiceAccount,
+  firestoreGetDoc,
   firestoreSaveDoc,
+  firestorePatchFields,
+  firestoreDeleteDoc,
   firestoreList,
   safeId,
 };

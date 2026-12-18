@@ -126,6 +126,7 @@ export default function SeoHead({ aboutPage, authMode, modalCategory, productId,
         envios: ["Envíos — Mialys Skin", "Costos y plazos de envío a todo Ecuador, en dólares."],
         devoluciones: ["Cambios y devoluciones — Mialys Skin", "Plazo de 7 días para cambios de cosmética sin usar."],
         privacidad: ["Privacidad — Mialys Skin", "Cómo Mialys Skin trata tus datos personales (LOPDP Ecuador)."],
+        terminos: ["Términos y condiciones — Mialys Skin", "Condiciones de compra, pagos y reservas en Mialys Skin."],
       };
       const pair = labels[slug] || ["Información legal — Mialys Skin", "Información de la tienda Mialys Skin."];
       title = pair[0];
@@ -133,11 +134,17 @@ export default function SeoHead({ aboutPage, authMode, modalCategory, productId,
       canonical = `${origin}/legal/${slug || "vendedor"}`;
     }
 
+    const ogImage = product?.image ? `${origin}${product.image}` : `${origin}/inicio.jpg`;
     document.title = title;
     upsertMeta("name", "description", description);
     upsertMeta("property", "og:title", title);
     upsertMeta("property", "og:description", description);
     upsertMeta("property", "og:url", canonical);
+    upsertMeta("property", "og:image", ogImage);
+    upsertMeta("name", "twitter:card", "summary_large_image");
+    upsertMeta("name", "twitter:title", title);
+    upsertMeta("name", "twitter:description", description);
+    upsertMeta("name", "twitter:image", ogImage);
     upsertLink("canonical", canonical);
     upsertJsonLd(jsonLd);
   }, [aboutPage, authMode, modalCategory, productId, legalSlug, infoType]);

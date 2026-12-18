@@ -148,7 +148,7 @@ function AboutPage() {
         <section key={story.title} className={story.reverse ? "about-band is-reverse" : "about-band"}>
           <div className="wrap about-band-grid">
             <figure className="about-band-photo">
-              <img src={story.image} alt={story.alt} />
+              <img src={story.image} alt={story.alt} loading="lazy" decoding="async" />
             </figure>
             <div className="about-band-copy">
               <p className="eyebrow">{story.eyebrow}</p>

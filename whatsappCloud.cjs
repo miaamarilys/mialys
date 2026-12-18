@@ -1,6 +1,8 @@
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const { firestoreSaveDoc, firestoreList } = require("./firestoreRest.cjs");
+const { resolveSessionUser, isStaffRole } = require("./customerAuth.cjs");
 
 loadEnvFile();
 
@@ -35,6 +37,7 @@ function getConfig() {
     wabaId: (process.env.WHATSAPP_WABA_ID || "").trim(),
     graphVersion: (process.env.WHATSAPP_GRAPH_VERSION || "v21.0").trim(),
     verifyToken: (process.env.WHATSAPP_VERIFY_TOKEN || "mialys-webhook").trim(),
+    appSecret: (process.env.WHATSAPP_APP_SECRET || "").trim(),
     configured: Boolean(token && phoneNumberId),
   };
 }
@@ -42,6 +45,7 @@ function getConfig() {
 function toE164(phone) {
   const raw = String(phone || "").trim();
   if (raw.startsWith("google:")) return raw.toLowerCase();
+  if (raw.includes("@")) return `google:${raw.toLowerCase()}`;
   const digits = raw.replace(/\D/g, "");
   if (!digits) return "";
   if (digits.startsWith("593")) return digits;
@@ -94,16 +98,16 @@ async function mergeRemoteConversations() {
       }),
     });
   });
-  const merged = [...map.values()];
+  const merged = [...map.values()].sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
   ensureStoreDir();
   fs.writeFileSync(STORE_PATH, JSON.stringify(merged, null, 2), "utf8");
   return merged;
 }
 
-function upsertMessage({ phone, name, text, direction, source, avatar }) {
+async function upsertMessage({ phone, name, text, direction, source, avatar }) {
   const id = toE164(phone);
   if (!id || !text) return null;
-  const list = readConversations();
+  const list = await mergeRemoteConversations();
   const now = new Date().toISOString();
   let convo = list.find((c) => c.phone === id);
   if (!convo) {
@@ -124,6 +128,7 @@ function upsertMessage({ phone, name, text, direction, source, avatar }) {
   });
   list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   writeConversations(list);
+  await firestoreSaveDoc("chats", id, convo).catch(() => {});
   return convo;
 }
 
@@ -133,7 +138,7 @@ async function sendCloudMessage({ to, text }) {
     return { ok: false, reason: "not_configured", error: "Falta WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en .env" };
   }
   const phone = toE164(to);
-  if (!phone) return { ok: false, reason: "bad_phone", error: "Número de destino inválido" };
+  if (!phone || phone.startsWith("google:")) return { ok: false, reason: "bad_phone", error: "Número de destino inválido" };
   if (!String(text || "").trim()) return { ok: false, reason: "empty", error: "El mensaje está vacío" };
 
   const url = `https://graph.facebook.com/${cfg.graphVersion}/${cfg.phoneNumberId}/messages`;
@@ -178,27 +183,41 @@ function parseIncoming(body) {
   return messages;
 }
 
-function readBody(req) {
+function verifyWebhookSignature(req, rawBody) {
+  const secret = getConfig().appSecret;
+  if (!secret) return true;
+  const sigHeader = String(req.headers["x-hub-signature-256"] || "");
+  if (!sigHeader.startsWith("sha256=")) return false;
+  const provided = sigHeader.slice(7);
+  const expected = crypto.createHmac("sha256", secret).update(rawBody || "").digest("hex");
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function readRawAndJsonBody(req) {
   if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
-    return Promise.resolve(req.body);
+    const raw = JSON.stringify(req.body);
+    return Promise.resolve({ raw, json: req.body });
   }
   if (typeof req.body === "string") {
     try {
-      return Promise.resolve(JSON.parse(req.body || "{}"));
+      return Promise.resolve({ raw: req.body, json: JSON.parse(req.body || "{}") });
     } catch {
-      return Promise.resolve({});
+      return Promise.resolve({ raw: req.body, json: {} });
     }
   }
   return new Promise((resolve) => {
     let raw = "";
     req.on("data", (chunk) => {
       raw += chunk;
+      if (raw.length > 256000) req.destroy();
     });
     req.on("end", () => {
       try {
-        resolve(JSON.parse(raw || "{}"));
+        resolve({ raw, json: JSON.parse(raw || "{}") });
       } catch {
-        resolve({});
+        resolve({ raw, json: {} });
       }
     });
   });
@@ -208,6 +227,14 @@ function json(res, status, payload) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json");
   res.end(JSON.stringify(payload));
+}
+
+function allowedCustomerChatIds(actor) {
+  if (!actor) return new Set();
+  const ids = new Set();
+  if (actor.phone) ids.add(toE164(actor.phone));
+  if (actor.email) ids.add(`google:${String(actor.email).toLowerCase()}`);
+  return ids;
 }
 
 async function handleWhatsApp(req, res, url) {
@@ -226,13 +253,37 @@ async function handleWhatsApp(req, res, url) {
   }
 
   if (pathName === "/api/whatsapp/conversations" && method === "GET") {
-    json(res, 200, { conversations: await mergeRemoteConversations() });
+    const actor = await resolveSessionUser(req);
+    const all = await mergeRemoteConversations();
+    if (actor && isStaffRole(actor.role)) {
+      json(res, 200, { conversations: all });
+      return true;
+    }
+    const requestedPhone = toE164(url.searchParams.get("phone") || "");
+    if (actor) {
+      const ownIds = allowedCustomerChatIds(actor);
+      const filtered = all.filter((convo) => ownIds.has(toE164(convo.phone)));
+      json(res, 200, { conversations: filtered });
+      return true;
+    }
+    // Guest visitor can only query their own explicit phone thread, never dump all chats
+    if (requestedPhone) {
+      const one = all.filter((convo) => toE164(convo.phone) === requestedPhone);
+      json(res, 200, { conversations: one });
+      return true;
+    }
+    json(res, 401, { ok: false, error: "Inicia sesión para ver conversaciones.", conversations: [] });
     return true;
   }
 
   if (pathName === "/api/whatsapp/send" && method === "POST") {
-    const body = await readBody(req);
-    const convo = upsertMessage({
+    const actor = await resolveSessionUser(req);
+    if (!actor || !isStaffRole(actor.role)) {
+      json(res, actor ? 403 : 401, { ok: false, error: "Solo el equipo de la tienda puede responder como asesora." });
+      return true;
+    }
+    const { json: body } = await readRawAndJsonBody(req);
+    const convo = await upsertMessage({
       phone: body.to,
       name: body.name,
       text: body.text,
@@ -240,13 +291,17 @@ async function handleWhatsApp(req, res, url) {
       source: body.source || "portal",
       avatar: body.avatar,
     });
-    json(res, 200, { ok: true, local: true, conversation: convo });
+    let cloud = null;
+    if (getConfig().configured && body.source !== "tienda_only") {
+      cloud = await sendCloudMessage({ to: body.to, text: body.text }).catch(() => null);
+    }
+    json(res, 200, { ok: true, local: !cloud?.ok, cloudSent: Boolean(cloud?.ok), conversation: convo });
     return true;
   }
 
   if (pathName === "/api/whatsapp/inbound" && method === "POST") {
-    const body = await readBody(req);
-    const convo = upsertMessage({
+    const { json: body } = await readRawAndJsonBody(req);
+    const convo = await upsertMessage({
       phone: body.to || body.phone,
       name: body.name,
       text: body.text,
@@ -263,15 +318,21 @@ async function handleWhatsApp(req, res, url) {
   }
 
   if (pathName === "/api/whatsapp/read" && method === "POST") {
-    const body = await readBody(req);
+    const actor = await resolveSessionUser(req);
+    if (!actor || !isStaffRole(actor.role)) {
+      json(res, actor ? 403 : 401, { ok: false, error: "Solo el equipo de la tienda puede marcar conversaciones leídas." });
+      return true;
+    }
+    const { json: body } = await readRawAndJsonBody(req);
     const id = toE164(body.phone);
-    const list = readConversations();
+    const list = await mergeRemoteConversations();
     const convo = list.find((c) => c.phone === id);
     if (convo) {
       const inbound = [...(convo.messages || [])].reverse().find((msg) => msg.direction === "in");
       convo.unread = 0;
       convo.lastReadAt = body.lastReadAt || inbound?.at || new Date().toISOString();
       writeConversations(list);
+      await firestoreSaveDoc("chats", id, convo).catch(() => {});
     }
     json(res, 200, { ok: true, conversation: convo || null });
     return true;
@@ -294,7 +355,12 @@ async function handleWhatsApp(req, res, url) {
   }
 
   if (pathName === "/api/whatsapp/flow" && method === "POST") {
-    const body = await readBody(req);
+    const actor = await resolveSessionUser(req);
+    if (!actor || !isStaffRole(actor.role)) {
+      json(res, actor ? 403 : 401, { ok: false, error: "Solo el equipo de la tienda puede probar flujos." });
+      return true;
+    }
+    const { json: body } = await readRawAndJsonBody(req);
     const base = String(process.env.ELIZMEY_BOT_API_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
     const key = String(process.env.ELIZMEY_BOT_API_KEY || "").trim();
     if (!key) {
@@ -325,17 +391,21 @@ async function handleWhatsApp(req, res, url) {
   }
 
   if (pathName === "/api/whatsapp/webhook" && method === "POST") {
-    const body = await readBody(req);
+    const { raw, json: body } = await readRawAndJsonBody(req);
+    if (!verifyWebhookSignature(req, raw)) {
+      json(res, 401, { ok: false, error: "Firma de webhook inválida" });
+      return true;
+    }
     const incoming = parseIncoming(body);
-    incoming.forEach((msg) => {
-      upsertMessage({
+    for (const msg of incoming) {
+      await upsertMessage({
         phone: msg.phone,
         name: msg.name,
         text: msg.text,
         direction: "in",
         source: "whatsapp",
       });
-    });
+    }
     json(res, 200, { received: incoming.length });
     return true;
   }

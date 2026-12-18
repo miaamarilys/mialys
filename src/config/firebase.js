@@ -1,7 +1,3 @@
-import { initializeApp, getApps } from "firebase/app";
-import { getFirestore } from "firebase/firestore";
-import { getStorage } from "firebase/storage";
-
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "",
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "",
@@ -13,11 +9,36 @@ const firebaseConfig = {
 
 export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId);
 
-let app = null;
-if (isFirebaseConfigured) {
-  app = getApps()[0] || initializeApp(firebaseConfig);
+let appPromise = null;
+let dbPromise = null;
+let storagePromise = null;
+
+export async function getFirebaseApp() {
+  if (!isFirebaseConfigured) return null;
+  if (!appPromise) {
+    appPromise = import("firebase/app").then(({ initializeApp, getApps }) => {
+      return getApps()[0] || initializeApp(firebaseConfig);
+    });
+  }
+  return appPromise;
 }
 
-export const firebaseApp = app;
-export const db = app ? getFirestore(app) : null;
-export const storage = app ? getStorage(app) : null;
+export async function getFirebaseDb() {
+  if (!isFirebaseConfigured) return null;
+  if (!dbPromise) {
+    dbPromise = Promise.all([getFirebaseApp(), import("firebase/firestore")]).then(([app, fs]) => {
+      return app ? fs.getFirestore(app) : null;
+    });
+  }
+  return dbPromise;
+}
+
+export async function getFirebaseStorage() {
+  if (!isFirebaseConfigured) return null;
+  if (!storagePromise) {
+    storagePromise = Promise.all([getFirebaseApp(), import("firebase/storage")]).then(([app, st]) => {
+      return app ? st.getStorage(app) : null;
+    });
+  }
+  return storagePromise;
+}

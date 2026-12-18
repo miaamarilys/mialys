@@ -1,4 +1,4 @@
-import { hasFirebase, listCollection, saveDoc, uploadFile } from "./firebaseStore.js";
+import { hasFirebase, listCollection, uploadFile } from "./firebaseStore.js";
 
 const LOCAL_STORAGE_KEY = "mialys_local_photos";
 
@@ -47,6 +47,19 @@ function fileToDataUrl(file) {
 }
 
 export async function fetchPhotos() {
+  try {
+    const res = await fetch("/api/store/photos");
+    if (res.ok) {
+      const rows = await res.json();
+      if (Array.isArray(rows) && rows.length) {
+        const map = {};
+        rows.forEach((item) => {
+          if (item.id && item.url) map[item.id] = item.url;
+        });
+        return { ...getLocalPhotos(), ...map };
+      }
+    }
+  } catch {}
   if (hasFirebase()) {
     try {
       const rows = await listCollection("photos");
@@ -55,9 +68,7 @@ export async function fetchPhotos() {
         if (item.id && item.url) map[item.id] = item.url;
       });
       return { ...getLocalPhotos(), ...map };
-    } catch (err) {
-      console.warn("Error al cargar fotos de Firebase, usando respaldo local:", err);
-    }
+    } catch {}
   }
   return getLocalPhotos();
 }
@@ -76,23 +87,26 @@ export async function uploadPhoto(id, file) {
   }
 
   let finalUrl = "";
+  let fileName = "";
   if (hasFirebase()) {
     try {
       const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const fileName = `photos/${id}-${Date.now()}.${extension}`;
+      fileName = `photos/${id}-${Date.now()}.${extension}`;
       finalUrl = await uploadFile(fileName, file);
-      await saveDoc("photos", id, {
-        url: finalUrl,
-        file_name: fileName,
-        updated_at: new Date().toISOString(),
-      });
     } catch (err) {
-      console.warn("Fallo subida a Firebase, guardando en respaldo local:", err);
+      console.warn("Fallo subida a Firebase Storage, usando respaldo local:", err);
       finalUrl = await fileToDataUrl(file);
     }
   } else {
     finalUrl = await fileToDataUrl(file);
   }
+
+  await fetch("/api/store/photos", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id, url: finalUrl, file_name: fileName }),
+  }).catch(() => {});
 
   const current = getLocalPhotos();
   current[id] = finalUrl;
