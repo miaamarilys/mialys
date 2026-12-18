@@ -490,6 +490,23 @@ async function handleApiRequest(req, res) {
       if (!(await requireStaff(req, res))) return true;
       const all = await listCollectionMerged("orders", "orders.json", "id");
       const sorted = [...all].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      const pageParam = Number(url.searchParams.get("page") || 0);
+      const limitParam = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 25)));
+      if (pageParam > 0) {
+        const total = sorted.length;
+        const totalPages = Math.max(1, Math.ceil(total / limitParam));
+        const page = Math.min(pageParam, totalPages);
+        const start = (page - 1) * limitParam;
+        json(res, 200, {
+          ok: true,
+          orders: sorted.slice(start, start + limitParam),
+          page,
+          limit: limitParam,
+          total,
+          totalPages,
+        });
+        return true;
+      }
       json(res, 200, sorted);
       return true;
     }

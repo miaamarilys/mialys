@@ -252,18 +252,28 @@ async function firestoreDeleteDoc(collection, id) {
   return { ok: true };
 }
 
-async function firestoreList(collection) {
+async function firestoreList(collection, maxPages = 10) {
   const base = collectionBaseUrl(collection);
   if (!base) return [];
   const { headers, keyParam } = await authHeadersAndQuery();
   if (!headers.Authorization && !keyParam) return [];
+  const all = [];
+  let pageToken = "";
   try {
-    const res = await fetch(buildUrl(base, ["pageSize=300", keyParam]), { headers });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return (data.documents || []).map((doc) => decodeDocument(doc));
+    for (let page = 0; page < maxPages; page += 1) {
+      const params = ["pageSize=300", keyParam];
+      if (pageToken) params.push(`pageToken=${encodeURIComponent(pageToken)}`);
+      const res = await fetch(buildUrl(base, params), { headers });
+      if (!res.ok) break;
+      const data = await res.json();
+      const docs = (data.documents || []).map((doc) => decodeDocument(doc));
+      all.push(...docs);
+      if (!data.nextPageToken) break;
+      pageToken = data.nextPageToken;
+    }
+    return all;
   } catch {
-    return [];
+    return all;
   }
 }
 

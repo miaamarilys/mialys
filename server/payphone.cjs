@@ -1,4 +1,5 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { firestoreGetDoc, firestoreSaveDoc } = require("./firestoreRest.cjs");
 const { resolveSessionUser } = require("./customerAuth.cjs");
@@ -6,11 +7,11 @@ const { resolveSessionUser } = require("./customerAuth.cjs");
 loadEnvFile();
 
 const STORE_PATH = process.env.VERCEL
-  ? path.join("/tmp", "mialys-payments.json")
+  ? path.join(os.tmpdir(), "mialys-payments.json")
   : path.join(__dirname, "..", ".data", "mialys-payments.json");
 
 const CREDS_PATH = process.env.VERCEL
-  ? path.join("/tmp", "mialys-payphone.json")
+  ? path.join(os.tmpdir(), "mialys-payphone.json")
   : path.join(__dirname, "..", ".data", "payphone.json");
 
 function loadEnvFile() {

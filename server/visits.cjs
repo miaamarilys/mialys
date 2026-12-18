@@ -1,11 +1,12 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { firestoreSaveDoc, firestoreList } = require("./firestoreRest.cjs");
 const { resolveSessionUser, isStaffRole } = require("./customerAuth.cjs");
 
 const TZ = "America/Guayaquil";
 const STORE_PATH = process.env.VERCEL
-  ? path.join("/tmp", "mialys-visits.json")
+  ? path.join(os.tmpdir(), "mialys-visits.json")
   : path.join(__dirname, "..", ".data", "visits.json");
 
 const lastHitByIp = new Map();

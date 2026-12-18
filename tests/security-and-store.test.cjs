@@ -200,6 +200,29 @@ test("public bookings and reviews endpoints persist records", async () => {
   assert.ok(review.data.review.id);
 });
 
+test("store chat accepts valid image uploads and rejects unsafe image URLs", async () => {
+  const tinyJpg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQH/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==";
+
+  const badImg = await callApi("POST", "/api/whatsapp/inbound", {
+    phone: "0991234567",
+    name: "Ana",
+    text: "",
+    image: "javascript:alert(1)",
+  });
+  assert.equal(badImg.status, 400);
+
+  const okImg = await callApi("POST", "/api/whatsapp/inbound", {
+    phone: "0991234567",
+    name: "Ana",
+    text: "Aquí está mi foto",
+    image: tinyJpg,
+  });
+  assert.equal(okImg.status, 200);
+  const lastMsg = okImg.data.conversation.messages.at(-1);
+  assert.equal(lastMsg.image, tinyJpg);
+  assert.equal(lastMsg.text, "Aquí está mi foto");
+});
+
 test.after(() => {
   try {
     fs.rmSync(testTmp, { recursive: true, force: true });

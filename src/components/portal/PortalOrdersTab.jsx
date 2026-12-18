@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { formatPrice } from "../../services/cartService.js";
 import { formatOrderNumber, orderSlaLevel } from "../../services/orderService.js";
 import {
@@ -35,6 +36,16 @@ export default function PortalOrdersTab({
   sendWhatsAppTracking,
   setSelectedOrder,
 }) {
+  const PAGE_SIZE = 20;
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const visibleOrders = filteredOrders.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [orderSearch, orderFilter]);
+
   return (
     <div className="portal-view">
       <div className="view-header">
@@ -140,7 +151,7 @@ export default function PortalOrdersTab({
                   </td>
                 </tr>
               ) : (
-                filteredOrders.map((o) => {
+                visibleOrders.map((o) => {
                   const sla = orderSlaLevel(o);
                   const cfg = ORDER_STATUS_MAP[o.status] || ORDER_STATUS_MAP["En preparación"];
                   return (
@@ -222,6 +233,45 @@ export default function PortalOrdersTab({
             </tbody>
           </table>
         </div>
+        {totalPages > 1 && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              padding: "0.85rem 1rem",
+              borderTop: "1px solid rgba(0,0,0,0.07)",
+              fontSize: "0.85rem",
+            }}
+          >
+            <span>
+              Mostrando {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredOrders.length)} de{" "}
+              <strong>{filteredOrders.length}</strong> pedidos
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <button
+                type="button"
+                className="btn-action-outline"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                ← Anterior
+              </button>
+              <span>
+                Página <strong>{safePage}</strong> / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn-action-outline"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Siguiente →
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

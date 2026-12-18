@@ -40,7 +40,8 @@ export function customerChatId(user) {
 }
 
 function messageKey(msg) {
-  return `${msg.direction}|${String(msg.text || "").trim()}|${String(msg.at || "").slice(0, 16)}`;
+  const imgMark = msg.image ? `|img:${String(msg.image).slice(-24)}` : "";
+  return `${msg.direction}|${String(msg.text || "").trim()}${imgMark}|${String(msg.at || "").slice(0, 16)}`;
 }
 
 function dedupeMessages(messages) {
@@ -154,11 +155,20 @@ export function setLocalConversations(list, notify = true) {
   writeLocal(mergeConversations(readLocal(), Array.isArray(list) ? list : []), notify);
 }
 
-export function appendChatMessage({ phone, name, text, direction = "out", source = "portal", avatar = "" }) {
+export function appendChatMessage({ phone, name, text = "", image = "", direction = "out", source = "portal", avatar = "" }) {
   const id = chatPhone(phone);
   const body = String(text || "").trim();
-  if (!id || !body) return null;
+  const img = String(image || "").trim();
+  if (!id || (!body && !img)) return null;
   const now = new Date().toISOString();
+  const msgEntry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    direction,
+    text: body,
+    at: now,
+    source: source || "web",
+  };
+  if (img) msgEntry.image = img;
   const next = mergeConversations(readLocal(), [
     {
       phone: id,
@@ -167,15 +177,7 @@ export function appendChatMessage({ phone, name, text, direction = "out", source
       updatedAt: now,
       source: source || "web",
       unread: direction === "in" ? 1 : 0,
-      messages: [
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          direction,
-          text: body,
-          at: now,
-          source: source || "web",
-        },
-      ],
+      messages: [msgEntry],
     },
   ]);
   writeLocal(next);
@@ -299,5 +301,9 @@ export function customerUnreadCount(convo) {
 
 export function lastPreview(convo) {
   const msgs = convo?.messages || [];
-  return msgs[msgs.length - 1]?.text || "Sin mensajes";
+  const last = msgs[msgs.length - 1];
+  if (!last) return "Sin mensajes";
+  if (last.image && last.text) return `📷 ${last.text}`;
+  if (last.image) return "📷 Imagen";
+  return last.text || "Sin mensajes";
 }

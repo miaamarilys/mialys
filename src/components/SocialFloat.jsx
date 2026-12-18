@@ -7,11 +7,10 @@ import {
   customerChatId,
   customerUnreadCount,
   setCustomerReadAt,
-  setLocalConversations,
   subscribeChats,
 } from "../services/chatService.js";
 import { getWhatsAppConversations, sendWhatsAppMessage } from "../services/whatsappService.js";
-import { hasFirebase, listenCollection } from "../services/firebaseStore.js";
+import { uploadMediaImage } from "../services/mediaUploadService.js";
 
 const LINKS = [
   { id: "whatsapp", label: "WhatsApp", href: `https://wa.me/${WHATSAPP_NUMBER}` },
@@ -28,8 +27,10 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState([]);
   const [chatError, setChatError] = useState("");
+  const [uploadingImg, setUploadingImg] = useState(false);
   const [unread, setUnread] = useState(0);
   const boardRef = useRef(null);
+  const fileInputRef = useRef(null);
   const chatOpenRef = useRef(chatOpen);
   chatOpenRef.current = chatOpen;
   const visitor = customer;
@@ -69,15 +70,9 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
     loadThread(customer);
     const timer = window.setInterval(() => loadThread(customer), 2500);
     const stop = subscribeChats(() => loadThread(customer));
-    const stopLive = hasFirebase()
-      ? listenCollection("chats", (rows) => {
-          setLocalConversations(Array.isArray(rows) ? rows : [], true);
-        })
-      : () => {};
     return () => {
       window.clearInterval(timer);
       stop();
-      stopLive();
     };
   }, [customer]);
 
@@ -115,6 +110,38 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
       return;
     }
     loadThread(visitor);
+  }
+
+  async function handleStoreImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !visitor || !chatId || uploadingImg) return;
+    setUploadingImg(true);
+    setChatError("");
+    try {
+      const { url } = await uploadMediaImage("chat-media", file, "cliente");
+      const caption = draft.trim();
+      setDraft("");
+      const result = await sendWhatsAppMessage({
+        to: chatId,
+        text: caption,
+        image: url,
+        name: visitor.name,
+        source: "tienda",
+        direction: "in",
+        avatar: visitor.picture || "",
+      });
+      if (!result.ok) {
+        if (caption) setDraft(caption);
+        setChatError(result.error || "No se pudo enviar la imagen.");
+      } else {
+        loadThread(visitor);
+      }
+    } catch (err) {
+      setChatError(err.message || "No se pudo subir la imagen.");
+    } finally {
+      setUploadingImg(false);
+    }
   }
 
   async function copyStoreLink() {
@@ -160,21 +187,59 @@ export default function SocialFloat({ customer, onNeedAuth, forceChatOpen = fals
                 {messages.length === 0 && <p className="store-chat-hint">Escribe tu consulta. Te respondemos desde el portal.</p>}
                 {messages.map((m) => (
                   <div key={m.id} className={m.direction === "in" ? "wa-msg is-out" : "wa-msg is-in"}>
-                    <p>{m.text}</p>
+                    {m.image ? (
+                      <a href={m.image} target="_blank" rel="noopener noreferrer" style={{ display: "block", marginBottom: m.text ? "0.35rem" : 0 }}>
+                        <img
+                          src={m.image}
+                          alt="Imagen enviada en el chat"
+                          loading="lazy"
+                          style={{ maxWidth: "100%", maxHeight: "200px", borderRadius: "8px", display: "block", objectFit: "cover" }}
+                        />
+                      </a>
+                    ) : null}
+                    {m.text ? <p>{m.text}</p> : null}
                   </div>
                 ))}
               </div>
               {chatError ? <p className="store-chat-error">{chatError}</p> : null}
               <form className="store-chat-bar" onSubmit={sendStoreReply}>
                 <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleStoreImage}
+                  style={{ display: "none" }}
+                />
+                <button
+                  type="button"
+                  aria-label="Enviar imagen"
+                  title="Enviar imagen"
+                  disabled={uploadingImg}
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{
+                    background: "transparent",
+                    color: "#7c686d",
+                    border: "1px solid rgba(0,0,0,0.12)",
+                    borderRadius: "999px",
+                    width: "34px",
+                    height: "34px",
+                    flexShrink: 0,
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  <ImageGlyph />
+                </button>
+                <input
                   value={draft}
                   onChange={(e) => {
                     setDraft(e.target.value);
                     if (chatError) setChatError("");
                   }}
-                  placeholder="Escribe un mensaje"
+                  placeholder={uploadingImg ? "Subiendo imagen…" : "Escribe un mensaje"}
                 />
-                <button type="submit" aria-label="Enviar" disabled={!draft.trim()}>
+                <button type="submit" aria-label="Enviar" disabled={!draft.trim() || uploadingImg}>
                   <SendIcon size={15} />
                 </button>
               </form>
@@ -283,6 +348,16 @@ function CloseGlyph() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
       <path d="M6 6l12 12M18 6 6 18" />
+    </svg>
+  );
+}
+
+function ImageGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m21 15-4.5-4.5L7 20" />
     </svg>
   );
 }

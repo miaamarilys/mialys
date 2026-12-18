@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getWhatsAppConversations, markChatRead, sendWhatsAppMessage } from "../services/whatsappService.js";
-import { chatPhone, formatChatPhone, lastPreview, setChatReadAt, setLocalConversations, subscribeChats, unreadCount } from "../services/chatService.js";
-import { hasFirebase, listenCollection } from "../services/firebaseStore.js";
+import { chatPhone, formatChatPhone, lastPreview, setChatReadAt, subscribeChats, unreadCount } from "../services/chatService.js";
+import { uploadMediaImage } from "../services/mediaUploadService.js";
 import { activeChatScripts, subscribeChatScripts } from "../services/chatScriptService.js";
 import { getPortalOperator, listAccounts } from "../services/customerAuth.js";
 import { SendIcon } from "./Icons.jsx";
@@ -64,6 +64,7 @@ export default function WhatsAppInbox() {
   const [profiles, setProfiles] = useState([]);
   const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth <= 1100);
   const scroller = useRef(null);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 1100px)");
@@ -98,16 +99,10 @@ export default function WhatsAppInbox() {
     const timer = window.setInterval(loadAll, 2000);
     const stop = subscribeChats(loadAll);
     const stopScripts = subscribeChatScripts(() => setScripts(activeChatScripts()));
-    const stopLive = hasFirebase()
-      ? listenCollection("chats", (rows) => {
-          setLocalConversations(Array.isArray(rows) ? rows : [], true);
-        })
-      : () => {};
     return () => {
       window.clearInterval(timer);
       stop();
       stopScripts();
-      stopLive();
     };
   }, []);
 
@@ -155,6 +150,39 @@ export default function WhatsAppInbox() {
     }
     await loadAll();
     setActivePhone(phone);
+  }
+
+  async function handleSendImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !active || sending) return;
+    const phone = chatPhone(active.phone);
+    setError("");
+    setSending(true);
+    try {
+      const { url } = await uploadMediaImage("chat-media", file, "tienda");
+      const caption = draft.trim();
+      setDraft("");
+      const result = await sendWhatsAppMessage({
+        to: phone,
+        text: caption,
+        image: url,
+        name: active.name,
+        source: "portal",
+        direction: "out",
+      });
+      if (!result.ok) {
+        if (caption) setDraft(caption);
+        setError(result.error || "No se pudo enviar la imagen.");
+      } else {
+        await loadAll();
+        setActivePhone(phone);
+      }
+    } catch (err) {
+      setError(err.message || "No se pudo subir la imagen.");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -239,7 +267,17 @@ export default function WhatsAppInbox() {
                 )}
                 {(active.messages || []).map((m) => (
                   <div key={m.id || `${m.at}-${m.text}`} className={m.direction === "out" ? "wa-msg is-out" : "wa-msg is-in"}>
-                    <p>{m.text}</p>
+                    {m.image ? (
+                      <a href={m.image} target="_blank" rel="noopener noreferrer" style={{ display: "block", marginBottom: m.text ? "0.35rem" : 0 }}>
+                        <img
+                          src={m.image}
+                          alt="Imagen adjunta en el chat"
+                          loading="lazy"
+                          style={{ maxWidth: "240px", maxHeight: "240px", borderRadius: "8px", display: "block", objectFit: "cover" }}
+                        />
+                      </a>
+                    ) : null}
+                    {m.text ? <p>{m.text}</p> : null}
                     <time>{timeLabel(m.at)}</time>
                   </div>
                 ))}
@@ -269,9 +307,41 @@ export default function WhatsAppInbox() {
               )}
               <form className="wa-bar" onSubmit={handleSend}>
                 <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleSendImage}
+                  style={{ display: "none" }}
+                />
+                <button
+                  type="button"
+                  aria-label="Enviar imagen"
+                  title="Enviar imagen"
+                  disabled={sending}
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{
+                    background: "transparent",
+                    color: "#7c686d",
+                    border: "1px solid rgba(0,0,0,0.14)",
+                    borderRadius: "999px",
+                    width: "38px",
+                    height: "38px",
+                    flexShrink: 0,
+                    display: "grid",
+                    placeItems: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                    <circle cx="8.5" cy="9.5" r="1.5" />
+                    <path d="m21 15-4.5-4.5L7 20" />
+                  </svg>
+                </button>
+                <input
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Escribe un mensaje al cliente"
+                  placeholder={sending ? "Enviando…" : "Escribe un mensaje al cliente"}
                   autoComplete="off"
                 />
                 <button type="submit" aria-label="Enviar" disabled={!draft.trim() || sending}>

@@ -1,4 +1,5 @@
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { firestoreSaveDoc, firestoreList } = require("./firestoreRest.cjs");
@@ -7,7 +8,7 @@ const { resolveSessionUser, isStaffRole } = require("./customerAuth.cjs");
 loadEnvFile();
 
 const STORE_PATH = process.env.VERCEL
-  ? path.join("/tmp", "whatsapp-conversations.json")
+  ? path.join(os.tmpdir(), "whatsapp-conversations.json")
   : path.join(__dirname, "..", ".data", "whatsapp-conversations.json");
 
 function loadEnvFile() {
@@ -104,9 +105,19 @@ async function mergeRemoteConversations() {
   return merged;
 }
 
-async function upsertMessage({ phone, name, text, direction, source, avatar }) {
+function sanitizeChatImage(raw) {
+  const value = String(raw || "").trim();
+  if (!value) return "";
+  if (/^https:\/\/[^\s]+$/i.test(value) && value.length <= 1500) return value;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value) && value.length <= 260000) return value;
+  return "";
+}
+
+async function upsertMessage({ phone, name, text, image = "", direction, source, avatar }) {
   const id = toE164(phone);
-  if (!id || !text) return null;
+  const cleanText = String(text || "").trim().slice(0, 2000);
+  const cleanImage = sanitizeChatImage(image);
+  if (!id || (!cleanText && !cleanImage)) return null;
   const list = await mergeRemoteConversations();
   const now = new Date().toISOString();
   let convo = list.find((c) => c.phone === id);
@@ -119,13 +130,15 @@ async function upsertMessage({ phone, name, text, direction, source, avatar }) {
   convo.updatedAt = now;
   if (direction === "in") convo.unread = Number(convo.unread || 0) + 1;
   if (direction === "out") convo.unread = 0;
-  convo.messages.push({
+  const msgEntry = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     direction,
-    text,
+    text: cleanText,
     at: now,
     source: source || "web",
-  });
+  };
+  if (cleanImage) msgEntry.image = cleanImage;
+  convo.messages.push(msgEntry);
   list.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   writeConversations(list);
   await firestoreSaveDoc("chats", id, convo).catch(() => {});
@@ -287,12 +300,17 @@ async function handleWhatsApp(req, res, url) {
       phone: body.to,
       name: body.name,
       text: body.text,
+      image: body.image,
       direction: "out",
       source: body.source || "portal",
       avatar: body.avatar,
     });
+    if (!convo) {
+      json(res, 400, { ok: false, error: "Falta el mensaje o una imagen válida." });
+      return true;
+    }
     let cloud = null;
-    if (getConfig().configured && body.source !== "tienda_only") {
+    if (getConfig().configured && body.source !== "tienda_only" && body.text) {
       cloud = await sendCloudMessage({ to: body.to, text: body.text }).catch(() => null);
     }
     json(res, 200, { ok: true, local: !cloud?.ok, cloudSent: Boolean(cloud?.ok), conversation: convo });
@@ -305,12 +323,13 @@ async function handleWhatsApp(req, res, url) {
       phone: body.to || body.phone,
       name: body.name,
       text: body.text,
+      image: body.image,
       direction: "in",
       source: body.source || "tienda",
       avatar: body.avatar,
     });
     if (!convo) {
-      json(res, 400, { ok: false, error: "Falta el teléfono o el mensaje" });
+      json(res, 400, { ok: false, error: "Falta el teléfono, el mensaje o una imagen válida" });
       return true;
     }
     json(res, 200, { ok: true, local: true, conversation: convo });

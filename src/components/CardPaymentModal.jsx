@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { formatPrice } from "../services/cartService.js";
 import { createOrder, uploadOrderReceipt } from "../services/orderService.js";
+import { uploadMediaImage } from "../services/mediaUploadService.js";
 import { calculateCartSummary, whatsappLink } from "../data/products.js";
 import { TRANSFER_QR, TRANSFER_URL } from "../config/store.js";
 import { getPaymentStatus, prepareCardPayment } from "../services/paymentService.js";
@@ -69,48 +70,21 @@ export default function CardPaymentModal({
   const cardReady = Boolean(gateway.configured);
   const isTransfer = payMethod === "transfer";
 
-  function compressReceiptImage(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("No se pudo leer la imagen."));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error("El archivo no es una imagen válida."));
-        img.onload = () => {
-          const maxSide = 900;
-          const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.max(1, Math.round(img.width * scale));
-          canvas.height = Math.max(1, Math.round(img.height * scale));
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL("image/jpeg", 0.72));
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
   async function handleReceiptUpload(event) {
     const file = event.target.files?.[0];
     if (!file || !completedOrder) return;
-    if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type)) {
-      setReceiptState({ uploading: false, uploaded: false, preview: "", error: "Usa una foto JPG, PNG o WebP." });
-      return;
-    }
     setReceiptState({ uploading: true, uploaded: false, preview: "", error: "" });
     try {
-      const compressed = await compressReceiptImage(file);
+      const { url, preview } = await uploadMediaImage("receipts", file, `pedido-${completedOrder.id}`);
       const result = await uploadOrderReceipt(completedOrder.id, {
         phone: completedOrder.customer_phone,
-        receiptUrl: compressed,
+        receiptUrl: url,
       });
       if (!result.ok) {
         setReceiptState({ uploading: false, uploaded: false, preview: "", error: result.error });
         return;
       }
-      setReceiptState({ uploading: false, uploaded: true, preview: compressed, error: "" });
+      setReceiptState({ uploading: false, uploaded: true, preview, error: "" });
     } catch (err) {
       setReceiptState({ uploading: false, uploaded: false, preview: "", error: err.message || "Error al subir el comprobante." });
     }

@@ -18,25 +18,29 @@ export async function getWhatsAppStatus() {
   return { configured: true, local: true };
 }
 
-export async function sendWhatsAppMessage({ to, text, name, source, direction = "out", avatar = "" }) {
+export async function sendWhatsAppMessage({ to, text = "", image = "", name, source, direction = "out", avatar = "" }) {
   const local = appendChatMessage({
     phone: to,
     name,
     text,
+    image,
     direction,
     source: source || "portal",
     avatar,
   });
-  if (!local) return { ok: false, error: "Falta el teléfono o el mensaje" };
+  if (!local) return { ok: false, error: "Falta el teléfono, el mensaje o la imagen" };
 
   try {
     const res = await fetch(direction === "in" ? "/api/whatsapp/inbound" : "/api/whatsapp/send", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ to, text, name, source, avatar }),
+      body: JSON.stringify({ to, text, image, name, source, avatar }),
     });
     const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || "No se pudo enviar el mensaje." };
+    }
     if (data.conversation) {
       setLocalConversations(mergeConversations(getLocalConversations(), [data.conversation]));
     }
