@@ -86,7 +86,7 @@ export async function uploadPhoto(id, file) {
     throw new Error("La foto no debe superar 5 MB.");
   }
 
-  let finalUrl = "";
+  let finalUrl;
   let fileName = "";
   if (hasFirebase()) {
     try {

@@ -1,0 +1,772 @@
+/* ==========================================================================
+   CONTROLES DE INVENTARIO Y PRODUCTOS EN PORTADA (PORTAL EMPRESARIAL)
+   ========================================================================== */
+
+/* TARJETAS RESUMEN DE INVENTARIO (HAY / NO HAY / PORTADA) */
+.stock-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.9rem;
+}
+
+.stock-mini-card {
+  background: #ffffff;
+  border: 1.5px solid #ebdcd5;
+  border-radius: 1rem;
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.stock-mini-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(120, 50, 70, 0.08);
+}
+
+.stock-mini-card.is-selected {
+  border-color: #c56d7e;
+  background: #fdf5f7;
+  box-shadow: 0 0 0 3px rgba(197, 109, 126, 0.18);
+}
+
+.stock-card-lbl {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #55484c;
+  margin-bottom: 0.2rem;
+}
+
+.stock-card-num {
+  font-size: 1.6rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #332a2c;
+}
+
+.stock-card-hint {
+  font-size: 0.72rem;
+  color: #9c838a;
+  margin-top: 0.2rem;
+}
+
+.text-success { color: #27ae60 !important; }
+.text-warning { color: #e67e22 !important; }
+.text-danger { color: #c0392b !important; }
+.text-featured { color: #b7950b !important; }
+
+/* FILTROS Y BOTÓN LIMPIAR */
+.btn-clear-filter {
+  background: #fdedec;
+  color: #c0392b;
+  border: 1px solid #f5b7b1;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* CLUSTER DE CONTROL DE STOCK EN FILA */
+.stock-control-cluster {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.stock-input-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.stock-status-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.pill-ok { background: #eafaf1; color: #27ae60; }
+.pill-low { background: #fef9e7; color: #d35400; }
+.pill-zero { background: #fdedec; color: #c0392b; }
+
+.stock-quick-btns {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.btn-stock-add {
+  padding: 0.2rem 0.55rem;
+  background: #eafaf1;
+  color: #27ae60;
+  border: 1px solid #a9dfbf;
+  border-radius: 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-stock-add:hover {
+  background: #27ae60;
+  color: #fff;
+}
+
+.btn-stock-zero {
+  padding: 0.2rem 0.55rem;
+  background: #fdedec;
+  color: #c0392b;
+  border: 1px solid #f5b7b1;
+  border-radius: 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-stock-zero:hover {
+  background: #c0392b;
+  color: #fff;
+}
+
+/* BOTÓN DESTACAR EN PORTADA */
+.featured-toggle-btn {
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  background: #faf7f8;
+  color: #8c737c;
+  border: 1px dashed #d9c4cc;
+}
+
+.featured-toggle-btn:hover {
+  background: #fdf5e6;
+  border-color: #f39c12;
+  color: #b7950b;
+}
+
+.featured-toggle-btn.is-active {
+  background: #fef9e7;
+  color: #b7950b;
+  border: 1.5px solid #f1c40f;
+  box-shadow: 0 2px 8px rgba(241, 196, 15, 0.3);
+}
+
+.tag-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+  flex-wrap: wrap;
+}
+
+/* FORMULARIO: CHECKBOX DESTACAR EN PORTADA */
+.flex-center-group {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.checkbox-featured-lbl {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #9c3d57;
+  cursor: pointer;
+  background: #fdf5f7;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.8rem;
+  border: 1.5px dashed #d999a8;
+}
+
+.checkbox-featured-lbl input[type="checkbox"] {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: #9c3d57;
+  cursor: pointer;
+}
+
+.field-hint {
+  display: block;
+  font-size: 0.74rem;
+  color: #8c737c;
+  margin-top: 0.25rem;
+}
+
+/* SELECTOR VISUAL DE FOTOS */
+.photo-presets-row {
+  margin-top: 0.7rem;
+}
+
+.photo-presets-title {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #6a575e;
+  margin-bottom: 0.4rem;
+}
+
+.presets-chips {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.preset-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #ebdcd5;
+  border-radius: 0.65rem;
+  background: #ffffff;
+  cursor: pointer;
+  font-size: 0.76rem;
+  color: #4a3e42;
+  transition: all 0.2s;
+}
+
+.preset-btn img {
+  width: 24px;
+  height: 24px;
+  border-radius: 0.4rem;
+  object-fit: cover;
+}
+
+.preset-btn:hover {
+  background: #fbf0f2;
+  border-color: #c56d7e;
+}
+
+.preset-btn.is-selected {
+  background: #fdf0f3;
+  border-color: #9c3d57;
+  color: #9c3d57;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px rgba(156, 61, 87, 0.2);
+}
+
+/* ==========================================================================
+   TABLA MINIMALISTA LIMPIA (SOLO ICONOS, SIN CONTENEDORES PESADOS)
+   ========================================================================== */
+
+/* Píldoras de filtro limpias */
+.clean-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.clean-pill {
+  padding: 0.45rem 0.95rem;
+  background: #ffffff;
+  color: #55484c;
+  border: 1px solid #ebdcd5;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.clean-pill:hover {
+  background: #fbf0f2;
+  border-color: #d999a8;
+}
+
+.clean-pill.is-active {
+  background: #c56d7e;
+  color: #ffffff;
+  border-color: #c56d7e;
+  font-weight: 700;
+}
+
+.clean-pill.is-active.is-stock { background: #27ae60; border-color: #27ae60; }
+.clean-pill.is-active.is-low { background: #e67e22; border-color: #e67e22; }
+.clean-pill.is-active.is-zero { background: #c0392b; border-color: #c0392b; }
+.clean-pill.is-active.is-featured { background: #d4ac0d; border-color: #d4ac0d; }
+
+/* Tabla compacta y limpia */
+.table-compact td {
+  padding: 0.75rem 0.85rem;
+}
+
+.prod-name-clean {
+  display: block;
+  font-size: 0.92rem;
+  color: #332a2c;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.prod-sub-clean {
+  font-size: 0.76rem;
+  color: #8c737c;
+  margin-top: 0.15rem;
+}
+
+.prod-badge-sub {
+  color: #e67e22;
+  font-weight: 600;
+}
+
+.text-muted-clean {
+  color: #7d656e;
+  font-size: 0.84rem;
+}
+
+/* Inputs limpios sin cajas pesadas */
+.price-clean-input,
+.stock-clean-input {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.clean-inline-input {
+  width: 52px;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid #ebdcd5;
+  border-radius: 0.5rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  background: #faf7f8;
+  color: #332a2c;
+  text-align: center;
+  outline: none;
+  transition: all 0.2s;
+}
+
+.clean-inline-input:focus {
+  border-color: #c56d7e;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgba(197, 109, 126, 0.15);
+}
+
+.clean-inline-input.input-zero {
+  border-color: #f5b7b1;
+  background: #fdedec;
+  color: #c0392b;
+}
+
+.clean-inline-input.input-low {
+  border-color: #fad7a0;
+  background: #fef9e7;
+  color: #d35400;
+}
+
+.stock-text-status {
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.txt-ok { color: #27ae60; }
+.txt-low { color: #e67e22; }
+.txt-zero { color: #c0392b; font-weight: 700; }
+
+/* Botones circulares solo icono */
+.btn-icon-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #ebdcd5;
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-icon-circle svg {
+  display: block;
+  transition: color 0.2s ease;
+}
+
+.btn-icon-circle:hover {
+  transform: scale(1.1);
+}
+
+.btn-icon-circle.star svg {
+  color: #b08d57;
+}
+
+.btn-icon-circle.star:hover {
+  background: #fef9e7;
+  border-color: #f1c40f;
+}
+
+.btn-icon-circle.star.is-featured {
+  background: #fef9e7;
+  border-color: #f1c40f;
+  box-shadow: 0 2px 8px rgba(241, 196, 15, 0.35);
+}
+
+.btn-icon-circle.star.is-featured svg {
+  color: #d4ac0d;
+}
+
+.btn-icon-circle.is-visible {
+  background: #eafaf1;
+  border-color: #a9dfbf;
+}
+
+.btn-icon-circle.is-visible svg {
+  color: #27ae60;
+}
+
+.btn-icon-circle.is-paused {
+  background: #f2f3f4;
+  border-color: #d5d8dc;
+  opacity: 0.7;
+}
+
+.btn-icon-circle.is-paused svg {
+  color: #7f8c8d;
+}
+
+/* Acciones: solo iconos */
+.actions-icons-clean {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.btn-icon-action {
+  width: 32px;
+  height: 32px;
+  border-radius: 0.6rem;
+  border: 1px solid #ebdcd5;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-icon-action svg {
+  display: block;
+  transition: color 0.2s;
+}
+
+.btn-icon-action.edit svg {
+  color: #7d3c4c;
+}
+
+.btn-icon-action.edit:hover {
+  background: #fbf0f2;
+  border-color: #c56d7e;
+  transform: scale(1.08);
+}
+
+.btn-icon-action.delete {
+  background: #faf6f7;
+}
+
+.btn-icon-action.delete svg {
+  color: #c0392b;
+}
+
+.btn-icon-action.delete:hover {
+  background: #fdedec;
+  border-color: #e74c3c;
+  transform: scale(1.08);
+}
+
+.filter-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.filter-dot.is-stock { background: #27ae60; }
+.filter-dot.is-low { background: #e67e22; }
+.filter-dot.is-zero { background: #c0392b; }
+.filter-dot.is-featured { background: #f39c12; }
+
+/* Botón solo icono de WhatsApp para la tabla */
+.btn-icon-wa {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #c8eed7;
+  background: #f0faf4;
+  color: #128c7e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.btn-icon-wa svg {
+  display: block;
+}
+
+.btn-icon-wa:hover {
+  background: #25d366;
+  color: #ffffff;
+  border-color: #25d366;
+  transform: scale(1.1);
+  box-shadow: 0 4px 10px rgba(37, 211, 102, 0.35);
+}
+
+/* Select de estado limpio sin cajas pesadas */
+.clean-status-select {
+  padding: 0.32rem 0.55rem;
+  border-radius: 0.5rem;
+  border: 1px solid #ebdcd5;
+  background: #ffffff;
+  color: #3f3135;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.2s;
+  max-width: 155px;
+}
+
+.clean-status-select:focus,
+.clean-status-select:hover {
+  border-color: #c56d7e;
+}
+
+/* Transportista y guía limpios sin cajas dobles */
+.carrier-clean-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.carrier-clean-name {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #55484c;
+}
+
+.tracking-clean-input {
+  width: 115px;
+  padding: 0.25rem 0.45rem;
+  border: 1px solid #ebdcd5;
+  border-radius: 0.4rem;
+  font-size: 0.76rem;
+  font-family: monospace;
+  background: #faf7f8;
+  color: #332528;
+}
+
+.tracking-clean-input:focus {
+  border-color: #c56d7e;
+  background: #ffffff;
+  outline: none;
+}
+
+/* Cantidad de productos limpia sin contenedor pill */
+.clean-qty-text {
+  font-size: 0.82rem;
+  color: #6a595e;
+  font-weight: 500;
+}
+
+/* Directorio de Contactos */
+.contact-avatar-sm {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #fbf0f2;
+  color: #9c3d57;
+  font-size: 0.74rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #ebdcd5;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.contact-name {
+  font-size: 0.88rem;
+  color: #2b1f23;
+  display: block;
+}
+
+.contact-notes {
+  font-size: 0.74rem;
+  color: #8c787e;
+  margin-top: 2px;
+}
+
+.contact-phone-val {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #3b2c31;
+}
+
+.contact-history-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.contact-history-stat strong {
+  font-size: 0.8rem;
+  color: #4a3c40;
+}
+
+.contact-history-stat span {
+  font-size: 0.75rem;
+  color: #27ae60;
+  font-weight: 600;
+}
+
+.social-float {
+  position: fixed;
+  right: 1.15rem;
+  bottom: 1.15rem;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.55rem;
+}
+
+.share-card {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: min(16.2rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.65rem;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(36, 30, 26, 0.16);
+}
+
+.share-card img {
+  width: 72px;
+  height: 72px;
+  flex: none;
+  border-radius: 0.35rem;
+}
+
+.share-card p {
+  margin: 0 0 0.4rem;
+  color: #2c2024;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.share-card button {
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  background: #9c3d57;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.social-float-bubbles {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 0.45rem;
+}
+
+.social-float-bubbles[hidden] {
+  display: none;
+}
+
+.social-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.9rem 0.35rem 0.55rem;
+  border-radius: 999px;
+  background: #fff;
+  color: #2c2024;
+  text-decoration: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+  box-shadow: 0 8px 22px rgba(36, 30, 26, 0.16);
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.social-bubble svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  flex: 0 0 auto;
+}
+
+.social-bubble.is-whatsapp {
+  background: #25d366;
+  color: #fff;
+}
+
+.social-float-actions {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.social-float-toggle {
+  display: grid;
+  place-items: center;
+  width: 3.45rem;
+  height: 3.45rem;
+  border: 0;
+  border-radius: 50%;
+  background: #9c3d57;
+  color: #fff;
+  box-shadow: 0 10px 24px rgba(156, 61, 87, 0.35);
+  cursor: pointer;
+  position: relative;
+}
+
+.social-float-toggle.is-share {
+  background: #2c2024;
+  box-shadow: 0 10px 24px rgba(44, 32, 36, 0.32);
+}
+
+.store-chat-unread {
+  position: absolute;
+  top: -0.15rem;
+  right: -0.1rem;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: #25d366;
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.social-float-toggle svg {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+

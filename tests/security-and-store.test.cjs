@@ -52,7 +52,7 @@ async function callApi(method, url, body = null, cookie = "") {
     writableEnded: false,
   };
   await handleApiRequest(req, res);
-  let data = null;
+  let data;
   try {
     data = JSON.parse(raw);
   } catch {

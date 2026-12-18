@@ -21,7 +21,6 @@ import SeoHead from "./components/SeoHead.jsx";
 import LegalPage from "./components/LegalPage.jsx";
 import { CATALOG_CATEGORIES, catalogPath, cleanPath, parseStorePath, productPath } from "./seo/storeRoutes.js";
 import {
-  choseStaffStore,
   getCustomer,
   grantAdminSession,
   hydrateSession,

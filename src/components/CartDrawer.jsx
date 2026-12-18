@@ -14,7 +14,7 @@ import {
   WhatsAppIcon,
 } from "./Icons.jsx";
 
-export default function CartDrawer({ open, items, customer, onClose, onQty, onOpenCheckout, onOpenChat, onNeedAuth, onOpenCatalog }) {
+export default function CartDrawer({ open, items, onClose, onQty, onOpenCheckout, onOpenChat, onOpenCatalog }) {
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState("");
   const [couponFeedback, setCouponFeedback] = useState({ type: "", text: "" });
